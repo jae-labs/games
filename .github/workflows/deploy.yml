@@ -15,7 +15,7 @@ permissions: {}
 jobs:
   deploy:
     name: Deploy
-    uses: jae-labs/.github/.github/workflows/reusable-cd-prisma.yml@8c08706352928e55303ced265ff3cae243a520aa # Shared workflow draft
+    uses: jae-labs/.github/.github/workflows/reusable-cd-prisma.yml@ea2132446954c7da000673bf34fd1621439ac4fb # main
     permissions:
       contents: read
     with:
