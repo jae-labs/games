@@ -2,7 +2,6 @@
 @import "@fontsource-variable/fira-code";
 @import "@fontsource-variable/fredoka";
 @import "@fontsource/lilita-one";
-@import "leaflet/dist/leaflet.css";
 @import "tailwindcss";
 
 @theme {

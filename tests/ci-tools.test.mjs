@@ -5,7 +5,7 @@ import { classifyClientJs, formatReport } from '../scripts/report-bundle-size.mj
 
 const origin = 'https://test.fra.prisma.build';
 const entry = '/assets/index-123.js';
-const page = '<main id="tool-picker"></main><script type="module" src="' + entry + '"></script>';
+const page = '<main id="game-gallery"></main><script type="module" src="' + entry + '"></script>';
 const html = (str) => new Response(str, { headers: { 'content-type': 'text/html' } });
 
 test('regional smoke verifies built index and its JS without following redirects', async () => {
@@ -26,7 +26,7 @@ test('regional smoke rejects stale HTML, foreign modules, and HTML asset fallbac
   assert.throws(() => moduleAsset(page.replace(entry, 'https://foreign.example/assets/index.js'), origin),
     /No same-origin/);
   await assert.rejects(checkDeployment(origin, entry, async () => html(page)), /did not return JavaScript/);
-  await assert.rejects(checkDeployment(origin, entry, async () => html(page.replace('tool-picker', 'error'))),
+  await assert.rejects(checkDeployment(origin, entry, async () => html(page.replace('game-gallery', 'error'))),
     /marker is missing/);
   await assert.rejects(checkDeployment(origin, entry, async () => html(page + 'x'.repeat(256 * 1024))),
     /exceeds 256 KiB/);
