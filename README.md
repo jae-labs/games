@@ -22,7 +22,7 @@ Run `npm ci` and `npm run build`. Use `npm run dev` with Prisma Composer for loc
 
 ## Repository checks
 
-CI, security, coverage, dependency updates and local Git hooks follow the organization standards in `AGENTS.md` and `.github/`. Deployments use the shared Games workflow.
+CI, security, coverage, dependency updates and local Git hooks follow the organization standards in `AGENTS.md` and `.github/`. Deployments use the same reusable regional Prisma workflow as Tools, with Games-specific app names.
 
 ## Regional configuration
 
