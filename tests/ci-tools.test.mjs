@@ -71,3 +71,13 @@ test('bundle report labels missing baseline and does not invent a delta', () => 
   assert.match(withoutBase, /100 \| — \| —/);
   assert.doesNotMatch(withoutBase, /\+4/);
 });
+
+test('Prisma file tracing resolves its native-binary locator with the patched archive dependency', async () => {
+  const { createRequire } = await import('node:module');
+  const prismaRequire = createRequire(import.meta.resolve('@prisma/composer-prisma-cloud'));
+  const locator = prismaRequire.resolve('@mapbox/node-pre-gyp/lib/util/versioning.js');
+  const { nodeFileTrace } = prismaRequire('@vercel/nft');
+  const trace = await nodeFileTrace([locator], { base: process.cwd() });
+  assert.ok([...trace.fileList].some(path => path.endsWith('node-pre-gyp/lib/util/versioning.js')));
+  assert.equal(trace.warnings.size, 0);
+});
