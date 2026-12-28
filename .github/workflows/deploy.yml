@@ -1,0 +1,22 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - AGENTS.md
+      - README.md
+      - 'docs/**/*.md'
+      - '.github/workflows/**'
+      - '.github/renovate.json'
+
+permissions: {}
+
+jobs:
+  deploy:
+    name: Deploy
+    uses: jae-labs/.github/.github/workflows/repo-games-deploy.yml@8b6eda6103007634d60c0a39d47883c0a9b127ec # Games workflow draft
+    permissions:
+      contents: read
+    secrets:
+      PRISMA_SERVICE_TOKEN: ${{ secrets.PRISMA_SERVICE_TOKEN }}

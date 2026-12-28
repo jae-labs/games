@@ -20,6 +20,10 @@ Run `npm ci` and `npm run build`. Use `npm run dev` with Prisma Composer for loc
 - `tests/` contains automated checks.
 - `module.ts`, `service.ts` and `prisma.config.ts` define Prisma Compute infrastructure.
 
+## Repository checks
+
+CI, security, coverage, dependency updates and local Git hooks follow the organization standards in `AGENTS.md` and `.github/`. Deployments use the shared Games workflow.
+
 ## Regional configuration
 
 The regional hostnames must be recorded in `src/shared/deployed-nodes.json` after the Games deployments exist. Scores and arenas are scoped to their server instance. Until those hostnames are configured, clients use their current origin.
