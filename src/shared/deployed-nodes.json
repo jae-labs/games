@@ -1,8 +1,8 @@
 {
-  "us-east-1": null,
-  "us-west-1": null,
-  "eu-west-3": null,
-  "eu-central-1": null,
-  "ap-northeast-1": null,
-  "ap-southeast-1": null
+  "us-east-1": "https://sopuazgirvnn4sg3d2qbjaqf.ewr.prisma.build",
+  "us-west-1": "https://jzphstyejxxk4i75aq44joi2.sjc.prisma.build",
+  "eu-west-3": "https://phtw3e311qorew4mp2epk0e4.cdg.prisma.build",
+  "eu-central-1": "https://okrkgnp968nn305e1y4uu64b.fra.prisma.build",
+  "ap-northeast-1": "https://pvil5dumoewlpdf6c91ygnfy.nrt.prisma.build",
+  "ap-southeast-1": "https://ldl1zpy3bko714k18i0hjtyg.sin.prisma.build"
 }

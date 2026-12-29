@@ -1,6 +1,6 @@
 import { appRoot } from '@prisma/composer';
 import { publicUrl, rawPostgres } from '@prisma/composer-prisma-cloud';
-import toolsweb from './service.ts';
+import gamesweb from './service.ts';
 
 const REGION_APP_NAMES: Record<string, string> = {
   'us-east-1': 'jae-games-us-east-1',
@@ -15,10 +15,17 @@ const appName = REGION_APP_NAMES[process.env.PRISMA_REGION ?? 'eu-central-1'] ??
 
 export default appRoot(appName, ({ provision }) => {
   const db = provision(rawPostgres({ name: 'snakedb' }));
-  const web = provision(toolsweb, { deps: { db } });
+  const web = provision(gamesweb, { deps: { db } });
   provision(publicUrl({
     id: 'weburl',
     url: publicUrl.prismaBuild(),
     target: web.http,
   }));
+  if (appName === 'jae-games') {
+    provision(publicUrl({
+      id: 'gamesdomain',
+      url: publicUrl.hostname('games.justanother.engineer'),
+      target: web.http,
+    }));
+  }
 });

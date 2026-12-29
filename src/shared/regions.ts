@@ -33,7 +33,7 @@ export interface RegionNode extends RegionDefinition {
 export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   {
     id: 'us-east-1',
-    appName: 'jae-tools-us-east-1',
+    appName: 'jae-games-us-east-1',
     label: 'US East · Virginia',
     shortCode: 'IAD',
     city: 'Ashburn',
@@ -46,7 +46,7 @@ export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   },
   {
     id: 'us-west-1',
-    appName: 'jae-tools-us-west-1',
+    appName: 'jae-games-us-west-1',
     label: 'US West · California',
     shortCode: 'SJC',
     city: 'San Jose',
@@ -59,7 +59,7 @@ export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   },
   {
     id: 'eu-west-3',
-    appName: 'jae-tools-eu-west-3',
+    appName: 'jae-games-eu-west-3',
     label: 'EU West · Paris',
     shortCode: 'CDG',
     city: 'Paris',
@@ -72,7 +72,7 @@ export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   },
   {
     id: 'eu-central-1',
-    appName: 'jae-tools',
+    appName: 'jae-games',
     label: 'EU Central · Frankfurt',
     shortCode: 'FRA',
     city: 'Frankfurt',
@@ -85,7 +85,7 @@ export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   },
   {
     id: 'ap-northeast-1',
-    appName: 'jae-tools-ap-northeast-1',
+    appName: 'jae-games-ap-northeast-1',
     label: 'AP Northeast · Tokyo',
     shortCode: 'NRT',
     city: 'Tokyo',
@@ -98,7 +98,7 @@ export const REGION_DEFINITIONS: readonly RegionDefinition[] = [
   },
   {
     id: 'ap-southeast-1',
-    appName: 'jae-tools-ap-southeast-1',
+    appName: 'jae-games-ap-southeast-1',
     label: 'AP Southeast · Singapore',
     shortCode: 'SIN',
     city: 'Singapore',
