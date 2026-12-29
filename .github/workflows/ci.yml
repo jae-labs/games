@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  shared-ci:
+    name: Organization CI
+    uses: jae-labs/.github/.github/workflows/reusable-ci-node.yml@790f0930c788b3a14a6e251bc76a21da6d749592 # main
+    permissions:
+      contents: read
+      pull-requests: read
+    with:
+      package-manager: npm
+      make-target: ci
+      browser-tests: true
+
+  ci-gate:
+    name: CI Gate
+    if: ${{ always() }}
+    needs: [shared-ci]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require all CI jobs to succeed
+        uses: jae-labs/.github/.github/actions/ci-gate-results@790f0930c788b3a14a6e251bc76a21da6d749592 # main
+        with:
+          expected: >-
+            {
+              "shared-ci": "success"
+            }
+          actual: >-
+            {
+              "shared-ci": "${{ needs.shared-ci.result }}"
+            }

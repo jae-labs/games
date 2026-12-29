@@ -1,0 +1,27 @@
+name: Coverage
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - AGENTS.md
+      - README.md
+      - 'docs/**/*.md'
+      - '.github/workflows/**'
+      - '.github/renovate.json'
+
+permissions: {}
+
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish-coverage:
+    name: Publish coverage
+    uses: jae-labs/.github/.github/workflows/reusable-ops-vitest-coverage.yml@75a38c2ee3059ffebb6d359cca8e1c28efa37c21 # main
+    permissions:
+      contents: read
+      id-token: write
+    with:
+      package-manager: npm

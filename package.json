@@ -1,0 +1,53 @@
+{
+  "name": "games",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": "^22.18.0 || ^24.11.0 || >=26.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build && npx prisma dev",
+    "build": "vite build && node build.mjs",
+    "lint": "oxlint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "check": "npm run lint && npm run typecheck && npm run test:run && npm run build",
+    "deploy": "npm run check && npx prisma deploy",
+    "deploy:all": "node scripts/deploy-all.mjs",
+    "test:browser": "playwright test"
+  },
+  "dependencies": {
+    "@fontsource-variable/fira-code": "^6.0.0",
+    "@fontsource-variable/fredoka": "^6.0.0",
+    "@fontsource-variable/inter": "^6.0.0",
+    "@fontsource/lilita-one": "^6.0.0",
+    "@prisma/composer": "^0.40.0",
+    "@prisma/composer-prisma-cloud": "^0.40.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "esbuild": "^0.28.2",
+    "fast-check": "5.0.1",
+    "happy-dom": "21.0.4",
+    "oxlint": "^1.98.0",
+    "prisma": "^8.0.0-rc.36",
+    "tailwindcss": "^4.3.5",
+    "typescript": "~7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "@vercel/nft": {
+      "@mapbox/node-pre-gyp": {
+        "tar": "8.2.3"
+      }
+    }
+  }
+}
