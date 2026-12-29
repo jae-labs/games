@@ -178,11 +178,6 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
 
     try {
       const { res, elapsed } = await fetchWithTimeout('/api/snake/status');
-      if (res.status === 404) {
-        const ping = await fetchWithTimeout('/api/ping');
-        if (!ping.res.ok) return { online: false, latency: null, players: null };
-        return { online: true, latency: ping.elapsed, players: null };
-      }
       if (!res.ok) return { online: false, latency: null, players: null };
       const body = (await res.json()) as { players?: unknown };
       const players = typeof body.players === 'number' && Number.isFinite(body.players) && body.players >= 0

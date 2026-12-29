@@ -11,4 +11,9 @@ describe('regional deployment configuration', () => {
       expect(detectRegionFromHost(new URL(node.url!).host)).toBe(node.id);
     }
   });
+
+  it('maps the Games custom domain to eu-central-1', () => {
+    expect(detectRegionFromHost('games.justanother.engineer')).toBe('eu-central-1');
+    expect(detectRegionFromHost('games.justanother.engineer:443')).toBe('eu-central-1');
+  });
 });

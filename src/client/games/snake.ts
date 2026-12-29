@@ -46,7 +46,7 @@ function saveBestScore(score: number) {
   }
 }
 
-export function mountSnakeTool(controls: HTMLElement, output: HTMLElement): () => void {
+export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () => void {
   let selectedBg: BackgroundId = readSavedBackground();
   const initialBg = getBackground(selectedBg);
   const audio = createSnakeAudio();

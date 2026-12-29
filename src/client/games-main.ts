@@ -1,7 +1,7 @@
 import './styles/main.css';
 import './styles/games.css';
-import { createRenderer } from './tools/snake-render.ts';
-import { mountSnakeTool } from './tools/snake.ts';
+import { createRenderer } from './games/snake-render.ts';
+import { mountSnakeGame } from './games/snake.ts';
 
 const gallery = document.querySelector<HTMLElement>('#game-gallery')!;
 const workspace = document.querySelector<HTMLElement>('#game-workspace')!;
@@ -21,7 +21,7 @@ function route() {
   const open = location.hash === '#snakey';
   gallery.hidden = open;
   workspace.hidden = !open;
-  if (open && !cleanup) cleanup = mountSnakeTool(controls, output);
+  if (open && !cleanup) cleanup = mountSnakeGame(controls, output);
   else if (!open && cleanup) { cleanup(); cleanup = undefined; controls.replaceChildren(); output.replaceChildren(); }
 }
 document.querySelector<HTMLButtonElement>('#play-snakey')!.onclick = () => { location.hash = 'snakey'; };

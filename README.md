@@ -52,7 +52,7 @@ prisma.config.ts           Prisma CLI and regional configuration
 
 ## Regional configuration
 
-The regional hostnames must be recorded in `src/shared/deployed-nodes.json` after the Games deployments exist. Scores and arenas are scoped to their server instance. Until those hostnames are configured, clients use their current origin.
+The regional Prisma hostnames live in `src/shared/deployed-nodes.json`. Scores and arenas are scoped to their server instance.
 
 The deployment workflow uses the shared regional Prisma workflow with Games-specific app names. A merge commit containing `[skip deploy]` skips deployment.
 

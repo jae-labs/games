@@ -121,8 +121,6 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   await expect(page.locator('.snake-look strong')).toHaveText('Viking');
   expect(await preview.evaluate(canvas => canvas.toDataURL())).not.toBe(original);
 
-  await expect(page.locator('#cli-section')).toBeHidden();
-  await expect(page.locator('#workspace-desc')).toBeHidden();
   await expect(page.locator('.snake-controls-bar')).toBeVisible();
   await expect(page.locator('.snake-controls-bar')).toContainText('Drag anywhere');
   await expect(page.locator('.snake-controls-bar')).toContainText('Double-tap & hold');
@@ -408,10 +406,13 @@ test('stores and displays score when leaving arena while alive (online and offli
 test('opens Snakey from the games gallery and returns to the gallery', async ({ context, page, baseURL }) => {
   await installRoutes(context, baseURL);
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Games', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /Snakey/ }).click();
+  await expect(page.locator('header')).toHaveCount(0);
+  await expect(page.locator('footer')).toHaveCount(0);
+  const card = page.getByRole('button', { name: 'Snakey', exact: true });
+  await expect(card).toBeVisible();
+  await card.click();
   await expect(page).toHaveURL(/#snakey$/);
   await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
   await page.getByRole('button', { name: /All Games/i }).click();
-  await expect(page.getByRole('button', { name: /Snakey/ })).toBeVisible();
+  await expect(card).toBeVisible();
 });
