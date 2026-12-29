@@ -246,12 +246,6 @@ export function extractTrustedClientIp(
   headers: Headers,
   socketAddress?: { address?: string | null; port?: number | null } | null,
 ): string {
-  const host = (headers.get('host') ?? '').toLowerCase().split(':')[0];
-  if (host === 'tools.justanother.engineer' && headers.has('cf-ray')) {
-    const cfIp = normalizeIp(headers.get('cf-connecting-ip'));
-    if (cfIp) return cfIp;
-  }
-
   const prismaIp = normalizeIp(headers.get('prisma-connecting-ip'));
   if (prismaIp) return prismaIp;
 
