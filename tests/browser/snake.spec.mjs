@@ -408,8 +408,13 @@ test('opens Snakey from the games gallery and returns to the gallery', async ({ 
   await page.goto('/');
   await expect(page.locator('header')).toHaveCount(0);
   await expect(page.locator('footer')).toHaveCount(0);
-  const card = page.getByRole('button', { name: 'Snakey', exact: true });
+  const card = page.getByRole('button', { name: /^Snakey$/i });
   await expect(card).toBeVisible();
+  const title = card.locator('.game-card-name');
+  await expect(title).toHaveCSS('font-family', /Lilita One/);
+  const titleBox = await title.boundingBox();
+  const previewBox = await card.locator('#game-card-preview').boundingBox();
+  expect(titleBox.y).toBeLessThan(previewBox.y);
   await card.click();
   await expect(page).toHaveURL(/#snakey$/);
   await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
