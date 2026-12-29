@@ -427,7 +427,7 @@ describe('snake status reporting', () => {
 
 describe('snakey arena backgrounds', () => {
   it('defines unique seamless tiles that evenly divide the world size and falls back safely', async () => {
-    const { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground } = await import('../src/client/tools/snake-backgrounds.ts');
+    const { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground } = await import('../src/client/games/snake-backgrounds.ts');
     expect(BACKGROUNDS.length).toBeGreaterThanOrEqual(8);
     expect(new Set(BACKGROUNDS.map(bg => bg.id)).size).toBe(BACKGROUNDS.length);
     for (const bg of BACKGROUNDS) {

@@ -1,18 +1,13 @@
 body { margin: 0; color: #f7f5ff; background-color: #06070d; font-family: var(--font-inter); }
 .games-shell { width: min(1120px, 100%); margin: auto; padding: 48px 24px; }
-.games-shell header h1 { font-size: clamp(42px,8vw,76px); line-height: 1; text-transform: uppercase; font-weight: 900; letter-spacing: -.05em; margin: 6px 0 12px; }
-.games-shell header p { color: #b7c3ca; }
-.games-eyebrow { color: #00ffff !important; font: bold 12px var(--font-fira); letter-spacing: .16em; }
-#game-gallery { display: grid; grid-template-columns: repeat(auto-fill,minmax(min(100%,300px),1fr)); gap: 20px; margin-top: 32px; }
+#game-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 20px; }
 #game-gallery[hidden], #game-workspace[hidden] { display: none; }
-.game-card { text-align: left; border: 1px solid #00ffff66; background: #080e1a; border-radius: 20px; overflow: hidden; color: white; cursor: pointer; transition: transform .2s, box-shadow .2s; }
+.game-card { display: flex; flex-direction: column; padding: 0; text-align: left; border: 1px solid #00ffff66; background: #080e1a; border-radius: 20px; overflow: hidden; color: white; cursor: pointer; transition: transform .2s, box-shadow .2s; }
 .game-card:hover, .game-card:focus-visible { transform: translateY(-4px); box-shadow: 0 0 28px #00ffff33; outline: 2px solid cyan; }
 .game-card-art { min-height: 170px; display: grid; place-items: center; color: #ffec54; font-size: 30px; text-shadow: 0 0 12px #fff43b; background: radial-gradient(ellipse at center,#5635c9,#140e37 75%); }
 .game-card-art canvas { width: 90%; max-width: 360px; }
 #game-controls:has(#snake-join) { border: 2px solid #776bff; border-radius: 26px; background: #191749; overflow: hidden; box-shadow: 0 6px #392797, 0 16px 70px #4622c644; }
-.game-card-content { display: grid; gap: 12px; padding: 22px; color: #c5d3dd; line-height: 1.5; }
-.game-card-content strong { color: white; font-size: 26px; }
-.game-chip, .game-card-cta { color: #00ffff; font: bold 11px var(--font-fira); letter-spacing: .1em; }
+.game-card-name { display: block; padding: 16px 20px; color: white; font-size: 22px; font-weight: 800; line-height: 1.2; }
 #game-back { color: cyan; font: bold 12px var(--font-fira); border: 1px solid #00ffff55; border-radius: 8px; padding: 10px 14px; cursor: pointer; margin-bottom: 20px; }
 #game-controls, #game-output { max-width: 940px; margin: auto; }
 @media (max-width: 600px) { .games-shell { padding: 24px 12px; } }

@@ -182,7 +182,10 @@ export function detectRegionFromHost(
     return explicitRegion;
   }
   if (!host) return 'local';
-  const cleanHost = host.toLowerCase();
+  const cleanHost = host.toLowerCase().split(':')[0];
+  if (cleanHost === 'games.justanother.engineer') {
+    return 'eu-central-1';
+  }
   for (const def of REGION_DEFINITIONS) {
     const url = normalizeNodeUrl(deployedUrls[def.id] ?? null);
     if (url) {
