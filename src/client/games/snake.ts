@@ -444,7 +444,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const level = classifyLatency(server.latency);
     if (level === 'block') {
       latencyBanner.classList.add('is-blocked');
-      latencyText.textContent = 'Wi-Fi is too slow for Online! Pick a closer server or play Offline.';
+      latencyText.textContent = 'Wi-Fi is too slow for Online! Pick a closer server or tap Play Offline.';
       switchOfflineBtn.hidden = false;
       latencyBanner.hidden = false;
     } else if (level === 'warn') {
@@ -791,7 +791,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const lowerReason = closeReason.toLowerCase();
     if (lowerReason.includes('high latency')) {
       disconnectTitle.textContent = 'Wi-Fi Too Slow!';
-      disconnectMsg.textContent = 'Online got too bumpy. Tap Offline to keep playing smoothly!';
+      disconnectMsg.textContent = hasJoinedOnline
+        ? 'Online got too bumpy. Tap Continue Offline to keep playing!'
+        : 'Online is too bumpy. Tap Play Offline for smooth play!';
       offlineBtn.textContent = hasJoinedOnline ? 'CONTINUE OFFLINE' : 'PLAY OFFLINE';
     } else if (lowerReason.includes('inactivity') || lowerReason.includes('game over') || lowerReason.includes('timed out')) {
       disconnectTitle.textContent = 'Session Timed Out';
@@ -1073,7 +1075,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (botSettings.hidden) {
       const active = serverPicker.activeServer();
       if (classifyLatency(active.latency) === 'block') {
-        status.textContent = 'Too slow for Online right now! Pick a closer server or tap Offline.';
+        status.textContent = 'Too slow for Online right now! Pick a closer server or tap Play Offline.';
         return;
       }
     }
