@@ -641,11 +641,14 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         canvas.focus();
       }
     }
+    // Keep saved runs, offline handoff and rankings on confirmed snapshots.
+    const projected = playMode === 'online' ? prediction.observe(me, performance.now(), state) : undefined;
+    const visible = projected?.players.find(p => p.id === playerId) ?? me;
     if (me.alive && wasAlive) {
-      if (me.score > prevScore) audio.eat();
-      if (POWERS.some(kind => (me.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
-      prevScore = me.score;
-      prevPowers = { ...(me.powers ?? emptyTimers()) };
+      if (visible.score > prevScore) audio.eat();
+      if (POWERS.some(kind => (visible.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
+      prevScore = visible.score;
+      prevPowers = { ...(visible.powers ?? emptyTimers()) };
     }
     if (me.alive) {
       runRank = ranked.indexOf(me) + 1;
@@ -668,18 +671,17 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (input.hasOrigin()) stick.classList.toggle('boosting', Boolean(me.boosting || input.isBoosting()));
     const humans = state.players.filter(p => !p.bot).length;
     const bots = state.players.length - humans;
-    stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
+    stats.textContent = alive ? `Score ${visible.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${visible.length ?? visible.body.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
     for (const { badge, kind } of badges) {
-      const remaining = alive && me.powers?.[kind];
+      const remaining = alive && visible.powers?.[kind];
       const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
       if (badge.textContent !== label) badge.textContent = label;
     }
-    const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
+    const spawnRemaining = alive ? (visible.spawning ?? 0) : 0;
     const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
     if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
-    if (playMode === 'online') prediction.observe(me, performance.now());
-    render.update(state, playerId);
+    render.update(projected ?? state, playerId, !!projected);
     const boardPlayers = state.players
       .filter(p => p.alive || p.id === playerId)
       .sort((a, b) => b.score - a.score || Number(b.alive) - Number(a.alive));

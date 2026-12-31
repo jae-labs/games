@@ -1,3 +1,4 @@
+import { contactPoint } from './snake-interactions.ts';
 import { drawRadar } from './snake-radar.ts';
 import { projectArena } from './snake-projection.ts';
 import { face, segment } from './snake-art.ts';
@@ -79,7 +80,7 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
     }
     return pattern;
   };
-  const bursts: { point: Position; colour: string; start: number; death: boolean }[] = [];
+  const bursts: { point: Position; colour: string; start: number; death: boolean; contact?: boolean }[] = [];
   const explosions: Explosion[] = [];
   let shakeStart = 0;
   let shakePower = 0;
@@ -260,6 +261,8 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
   }
 
   let zoom = 1, lastPaint = 0;
+  const contacts = new Set<string>();
+  let previewContacts = false;
   function paint(now: number) {
     if (!state) return;
     frame = requestAnimationFrame(paint);
@@ -351,6 +354,16 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       }
     }
     for (const p of players) if (p.alive) creature(p, cx, cy, halfW, halfH, now);
+    if (previewContacts) {
+      for (const other of players) {
+        const point = contactPoint(me, other);
+        if (!point) contacts.delete(other.id);
+        else if (!contacts.has(other.id)) {
+          contacts.add(other.id);
+          bursts.push({ point, colour: '#ffed58', start: now, death: false, contact: true });
+        }
+      }
+    }
     for (let i = flashes.length - 1; i >= 0; i--) {
       const { id, kind, start } = flashes[i];
       const age = Math.max(0, now - start) / 800;
@@ -373,12 +386,19 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       ctx.restore();
     }
     for (let i = bursts.length - 1; i >= 0; i--) {
-      const { point, colour, start, death } = bursts[i];
+      const { point, colour, start, death, contact } = bursts[i];
       const age = Math.max(0, now - start) / (death ? 600 : 300);
       if (age >= 1) { bursts.splice(i, 1); continue; }
       const x = delta(point[0] - cx), y = delta(point[1] - cy);
       if (Math.abs(x) > halfW + 90 || Math.abs(y) > halfH + 90) continue;
       ctx.globalAlpha = 1 - age;
+      if (contact) {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 4 * (1 - age);
+        ctx.beginPath();
+        ctx.arc(x, y, reducedMotion ? 26 : 18 + 36 * age, 0, tau);
+        ctx.stroke();
+      }
       dot(x, y, (death ? 22 : 8) * (1 - age), '#fff');
       for (let j = 0; j < 10; j++) {
         const reach = (death ? 92 : 28) * Math.sqrt(age) * (.7 + .3 * (j % 2));
@@ -510,7 +530,11 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, 0, 0, 120, 40, now);
       ctx.restore();
     },
-    update(next: GameState, id: string) {
+    update(next: GameState, id: string, predictContacts = false) {
+      previewContacts = predictContacts;
+      for (const key of contacts) {
+        if (!predictContacts || !next.players.some(p => p.id === key)) contacts.delete(key);
+      }
       playerId = id;
       previous = state;
       state = next;
@@ -555,6 +579,7 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       if (!frame) frame = requestAnimationFrame(paint);
     },
     stop() {
+      contacts.clear();
       cancelAnimationFrame(frame);
       zoom = 1; lastPaint = 0;
       flashes.length = 0;
