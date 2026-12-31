@@ -302,10 +302,32 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       ? prediction.sample(now, { angle: input.getAngle(), boost: input.isBoosting() })
       : undefined,
     {
-      consumeLive: (me, now, state) => { if (playMode === 'online') prediction.consumeLive(me, now, state); },
+      stepLiveItems: (me, now, state, callbacks) => {
+        if (playMode === 'online') prediction.stepLiveItems(me, now, state, callbacks);
+      },
+      getLocalPulls: () => playMode === 'online' ? prediction.getLocalPulls() : [],
       isHiddenFood: (x, y, now) => playMode === 'online' && prediction.isHiddenFood(x, y, now),
       isHiddenDrop: (id, now) => playMode === 'online' && prediction.isHiddenDrop(id, now),
       isHiddenPickup: (x, y, kind, now) => playMode === 'online' && prediction.isHiddenPickup(x, y, kind, now),
+      onEat: () => {
+        const hud = prediction.liveHud();
+        if (playMode !== 'online' || !alive || !hud) return;
+        audio.eat();
+        prevScore = Math.max(prevScore, hud.score);
+        stats.textContent = `Score ${hud.score} · Rank ${runRank}/${runTotal}\nLength ${hud.length}`;
+      },
+      onPowerup: kind => {
+        const hud = prediction.liveHud();
+        if (playMode !== 'online' || !alive || !hud) return;
+        audio.powerup();
+        prevPowers = { ...hud.powers };
+        const entry = badges.find(b => b.kind === kind);
+        const remaining = hud.powers[kind];
+        if (entry && remaining > 0) {
+          const label = `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s`;
+          if (entry.badge.textContent !== label) entry.badge.textContent = label;
+        }
+      },
     },
   );
   render.setBackground(selectedBg);

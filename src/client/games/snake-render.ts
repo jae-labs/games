@@ -1,4 +1,5 @@
-import { contactPoint } from './snake-interactions.ts';
+import { contactPoint, type LocalPull } from './snake-interactions.ts';
+import type { LiveItemCallbacks } from './snake-prediction.ts';
 import { drawRadar } from './snake-radar.ts';
 import { projectArena, SnapshotBuffer } from './snake-projection.ts';
 import { face, segment } from './snake-art.ts';
@@ -25,10 +26,13 @@ const DROP_SPRITE_SCALE = DROP_SPRITE_SIZE / (DROP_SPRITE_RADIUS * 2);
 const FLASH_DEDUP_MS = 500;
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 type LiveItems = {
-  consumeLive(me: Snake, now: number, state: GameState): void;
+  stepLiveItems(me: Snake, now: number, state: GameState, callbacks?: LiveItemCallbacks): void;
+  getLocalPulls(): Iterable<LocalPull>;
   isHiddenFood(x: number, y: number, now: number): boolean;
   isHiddenDrop(id: number, now: number): boolean;
   isHiddenPickup(x: number, y: number, kind: Power, now: number): boolean;
+  onEat?(): void;
+  onPowerup?(kind: Power): void;
 };
 
 export function createRenderer(
@@ -331,9 +335,23 @@ export function createRenderer(
     const projection = projectArena(opponentState, opponentPrev, playerId, opponentElapsed, liveMe, opponentSpan);
     if (!projection) return;
     const { players, me } = projection;
-    if (previewContacts && liveItems && me.alive) liveItems.consumeLive(me, now, state);
+    if (previewContacts && liveItems && me.alive) {
+      liveItems.stepLiveItems(me, now, state, {
+        onEat: () => {
+          bursts.push({ point: me.body[0], colour: me.colour, start: now, death: false });
+          liveItems.onEat?.();
+        },
+        onPowerup: kind => {
+          if (!flashes.some(f => f.id === me.id && f.kind === kind && now - f.start < FLASH_DEDUP_MS)) {
+            flashes.push({ id: me.id, kind, start: now });
+          }
+          liveItems.onPowerup?.(kind);
+        },
+      });
+    }
     const itemT = Math.min(1, Math.max(0, (now - received) / TICK_MS));
-    const latestOld = new Map(previous?.players.map(p => [p.id, p]));
+    const opponentT = Math.min(1, Math.max(0, opponentElapsed / opponentSpan));
+    const opponentOld = new Map(opponentPrev?.players.map(p => [p.id, p]));
     const [cx, cy] = me.body[0];
     const desired = me.alive && me.powers?.vision ? .69 : 1;
     zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
@@ -372,21 +390,39 @@ export function createRenderer(
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
       orb(x, y, 6.5 + (a % 3) + Math.sin(now / 310 + a) * .75, orbColour(a, b));
     }
-    const lastFood = new Map(previous?.movingFood?.map(d => [d[0], d]));
-    for (const [id, a, b, colour, fromX, fromY] of state.movingFood ?? []) {
+    const lastFood = new Map(opponentPrev?.movingFood?.map(d => [d[0], d]));
+    for (const [id, a, b, colour, fromX, fromY] of opponentState.movingFood ?? []) {
       lastFood.delete(id);
       const dx = delta(a - fromX), dy = delta(b - fromY);
-      const x = delta(a - cx - dx * (1 - itemT)), y = delta(b - cy - dy * (1 - itemT));
+      const x = delta(a - cx - dx * (1 - opponentT)), y = delta(b - cy - dy * (1 - opponentT));
       for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, colour + '88');
       orb(x, y, 8, colour);
     }
-    // Finish the final hop into the collecting head between server updates.
+    // Finish the final hop into the collecting head between buffered server frames.
     for (const [, a, b, colour] of lastFood.values()) {
-      const collector = state.players.find(p => p.alive && p.score > (latestOld.get(p.id)?.score ?? p.score)
+      const collector = opponentState.players.find(p => p.alive && p.score > (opponentOld.get(p.id)?.score ?? p.score)
         && Math.hypot(delta(p.body[0][0] - a), delta(p.body[0][1] - b)) < 32);
-      if (!collector || itemT >= 1) continue;
+      if (!collector || opponentT >= 1) continue;
       const [x, y] = collector.body[0];
-      orb(delta(a - cx + delta(x - a) * itemT), delta(b - cy + delta(y - b) * itemT), 8 - 6 * itemT, colour);
+      orb(delta(a - cx + delta(x - a) * opponentT), delta(b - cy + delta(y - b) * opponentT), 8 - 6 * opponentT, colour);
+    }
+    if (previewContacts && liveItems) {
+      for (const pull of liveItems.getLocalPulls()) {
+        const dx = delta(pull.x - pull.fromX), dy = delta(pull.y - pull.fromY);
+        const x = delta(pull.x - cx), y = delta(pull.y - cy);
+        for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, pull.colour + '88');
+        if (pull.kind === 'drop') {
+          const sprite = getDropSprite(pull.colour);
+          if (sprite) {
+            const half = 10 * DROP_SPRITE_SCALE;
+            ctx.drawImage(sprite, x - half, y - half, half * 2, half * 2);
+          } else {
+            orb(x, y, 10, pull.colour);
+          }
+        } else {
+          orb(x, y, 8, pull.colour);
+        }
+      }
     }
     for (const item of state.pickups ?? []) {
       if (previewContacts && liveItems?.isHiddenPickup(item.x, item.y, item.kind, now)) continue;
