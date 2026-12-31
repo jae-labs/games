@@ -1,3 +1,4 @@
+import { LocalPrediction } from './snake-prediction.ts';
 import { arenaUrl, isRoom, ROOMS, type RoomId } from '../../shared/snake-rooms.ts';
 import { createIntentSender } from './snake-intent.ts';
 import { restoreFrame } from '../../shared/snake-frames.ts';
@@ -294,7 +295,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
   const muteBtn = output.querySelector<HTMLButtonElement>('#snake-mute')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
-  const render = createRenderer(canvas, () => playMode === 'online' ? input.getAngle() : undefined);
+  const prediction = new LocalPrediction();
+  const render = createRenderer(canvas, now => playMode === 'online'
+    ? prediction.sample(now, { angle: input.getAngle(), boost: input.isBoosting() })
+    : undefined);
   render.setBackground(selectedBg);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
   const viewport = game.querySelector<HTMLElement>('.snake-viewport')!;
@@ -469,8 +473,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
   };
 
-  const sender = createIntentSender(() =>
-    playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN ? socket : null);
+  const sender = createIntentSender(
+    () => playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN ? socket : null,
+    (angle, boost, at) => prediction.sentTurn(angle, boost, at),
+  );
   const input = createSnakeInput({
     game,
     canvas,
@@ -672,6 +678,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
     const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
     if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
+    if (playMode === 'online') prediction.observe(me, performance.now());
     render.update(state, playerId);
     const boardPlayers = state.players
       .filter(p => p.alive || p.id === playerId)
@@ -819,6 +826,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     bestRankInRun = Infinity;
     celebratedDeath = false;
     input.reset();
+    prediction.reset(0);
     render.stop();
     observer?.disconnect();
     serverPicker.close();
@@ -867,12 +875,14 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     socket = current;
     let previous: GameState | undefined;
     let joinedThisSocket = false;
+    let joinSentAt = 0;
     connectTimeout = window.setTimeout(() => {
       if (socket === current && !previous) current.close();
     }, CONNECT_TIMEOUT_MS);
 
     current.onopen = () => {
       if (socket !== current) return;
+      joinSentAt = performance.now();
       current.send(JSON.stringify({ type: 'join', compact: true, name: nickname, look: selected }));
     };
     current.onmessage = event => {
@@ -886,6 +896,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           return;
         }
         joinedRoom = isRoom(data.room) ? data.room : null;
+        prediction.reset(performance.now() - joinSentAt);
         joinedThisSocket = true;
         playerId = data.id;
       } else if (data.type === 'state' && joinedThisSocket) {

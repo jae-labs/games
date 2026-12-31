@@ -1,12 +1,13 @@
-import { turnTowards, STEP, movement, delta, TICK_MS, type GameState, type Position } from '../../shared/snake.ts';
+import { delta, TICK_MS, type GameState, type Position, type Snake } from '../../shared/snake.ts';
 
 export function projectArena(
   state: GameState, previous: GameState | undefined, playerId: string,
-  elapsed: number, target?: number,
+  elapsed: number, predicted?: Snake,
 ) {
   const t = Math.min(1, Math.max(0, elapsed / TICK_MS));
   const old = new Map(previous?.players.map(p => [p.id, p]));
   const players = state.players.map(p => {
+    if (p.id === playerId && p.alive && predicted?.id === p.id && (p.inputAck !== undefined || old.get(p.id)?.alive)) return predicted;
     const before = old.get(p.id);
     if (!before?.alive || !p.alive) return p;
     // Interpolate on the shortest arc, including turns across the ±π seam.
@@ -19,18 +20,5 @@ export function projectArena(
   });
   const me = players.find(p => p.id === playerId);
   if (!me) return;
-  // Lead the local head by one simulation step, then bridge at most
-  // one missed frame. Never feed projected positions back to the game.
-
-  if (target !== undefined && me.alive && old.get(playerId)?.alive && me.powers) {
-    const lead = Math.min(2, Math.max(1, elapsed / TICK_MS));
-    me.angle = turnTowards(me.angle, target);
-    const distance = STEP * movement(me) * lead;
-    const dx = Math.cos(me.angle) * distance, dy = Math.sin(me.angle) * distance;
-    for (let i = 0; i < Math.min(8, me.body.length); i++) {
-      me.body[i][0] += dx * (1 - i / 8);
-      me.body[i][1] += dy * (1 - i / 8);
-    }
-  }
   return { players, old, me, t };
 }

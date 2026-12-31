@@ -20,7 +20,7 @@ const ORB_SPRITE_RADIUS = 10;
 const ORB_SPRITE_SCALE = ORB_SPRITE_SIZE / (ORB_SPRITE_RADIUS * 2); // 3.2
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 
-export function createRenderer(canvas: HTMLCanvasElement, localAngle?: () => number | undefined) {
+export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: number) => Snake | undefined) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
@@ -270,7 +270,7 @@ export function createRenderer(canvas: HTMLCanvasElement, localAngle?: () => num
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    const projection = projectArena(state, previous, playerId, now - received, localAngle?.());
+    const projection = projectArena(state, previous, playerId, now - received, localPose?.(now));
     if (!projection) return;
     const { players, old, me, t } = projection;
     const [cx, cy] = me.body[0];

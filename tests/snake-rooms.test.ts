@@ -1,3 +1,4 @@
+import { LocalPrediction } from '../src/client/games/snake-prediction.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArenaDirectory, ownedRooms } from '../src/server/games/snake-rooms.ts';
 import { SocketBudget } from '../src/server/games/snake-guard.ts';
@@ -120,8 +121,10 @@ describe('steering', () => {
     next.players[0].body[0][0] = 4;
     const mid = projectArena(next, before, 'a', TICK_MS / 2)!;
     expect(mid.me.body[0][0]).toBe(SIZE);
-    const late = projectArena(next, before, 'a', 500, 0)!;
-    expect(late.me.body[0][0]).toBe(SIZE + 4 + 2 * STEP);
+    const prediction = new LocalPrediction();
+    prediction.observe(next.players[0], 0);
+    const late = projectArena(next, before, 'a', 500, prediction.sample(500))!;
+    expect(late.me.body[0][0]).toBe(4 + 2 * STEP);
     expect(next.players[0].body[0][0]).toBe(4);
   });
 });

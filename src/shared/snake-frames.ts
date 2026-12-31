@@ -5,18 +5,21 @@ import { POWERS, emptyTimers, restoreTrail, type GameState, type Position, type 
 type MovingSnake = [
   id: string, score: number, alive: boolean, timers: number[], spawning: number,
   angle: number, length: number, boosting: boolean, trailLength: number, body: Position[],
+  inputAck?: number, boostTicks?: number,
 ];
 
 function packPlayer(p: Snake): MovingSnake {
-  return [p.id, p.score, p.alive, POWERS.map(kind => p.powers[kind]), p.spawning ?? 0,
+  const packet: MovingSnake = [p.id, p.score, p.alive, POWERS.map(kind => p.powers[kind]), p.spawning ?? 0,
     p.angle, p.length, p.boosting, p.trailLength ?? 0, p.body];
+  if (p.inputAck !== undefined) packet.push(p.inputAck, p.boostTicks ?? 0);
+  return packet;
 }
 
 function unpackPlayer(packet: MovingSnake, before: Snake): Snake {
-  const [id, score, alive, timers, spawning, angle, length, boosting, trailLength, body] = packet;
+  const [id, score, alive, timers, spawning, angle, length, boosting, trailLength, body, inputAck, boostTicks] = packet;
   const powers = emptyTimers();
   POWERS.forEach((kind, i) => { powers[kind] = timers[i]; });
-  return restoreTrail({ ...before, id, score, alive, powers, spawning: spawning || undefined,
+  return restoreTrail({ ...before, id, score, alive, powers, inputAck, boostTicks, spawning: spawning || undefined,
     angle, length, boosting, trailLength: trailLength || undefined, body }, before);
 }
 
