@@ -59,7 +59,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     <form id="snake-join" novalidate>
       <div class="snake-stage">
         <h2>Snakey</h2>
-        <p>Gobble the dots. Grow big. Dodge snakes!</p>
+        <p>Eat dots. Grow big. Dodge snakes!</p>
         <div id="snake-lobby-best" class="snake-best-pill" hidden></div>
         <fieldset class="snake-look">
           <legend class="sr-only">Snake style</legend>
@@ -168,9 +168,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           <div>
             <div class="snake-power-grid">
               ${POWERS.map(kind => {
-                const { name, colour, ink, icon } = effects[kind];
+                const { name, colour, icon } = effects[kind];
                 const hint = { vision: 'See far', shield: 'No crashes', giant: 'Grow huge', magnet: 'Pull dots', turbo: 'Super fast', mini: 'Get tiny', slow: 'Turtle speed' }[kind];
-                return `<div class="snake-power-item"><span class="snake-power-badge" style="--orb:${colour}" aria-hidden="true"><svg viewBox="-18 -18 36 36"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><strong style="color:${ink}">${name}</strong><span>${hint} · ${POWER_SECONDS[kind]}s</span></div></div>`;
+                return `<div class="snake-power-item"><span class="snake-power-badge" style="--orb:${colour}" aria-hidden="true"><svg viewBox="-18 -18 36 36"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><strong style="color:${colour}">${name}</strong><span>${hint} · ${POWER_SECONDS[kind]}s</span></div></div>`;
               }).join('')}
             </div>
             <div class="snake-rules">
@@ -642,29 +642,29 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       endRibbon.hidden = false;
       endHeadline.textContent = 'AWESOME!';
       endMotivation.textContent = prevBest > 0
-        ? `You beat your old record of ${prevBest}!`
-        : 'Your first high score is on the board — keep climbing!';
-    } else if (bestRankInRun === 1 && me.score > 0) {
+        ? `You beat ${prevBest}! New high score!`
+        : 'First high score! Keep going!';
+    } else if (bestRankInRun === 1 && me.score >= 10) {
       endRibbon.textContent = 'ARENA #1!';
       endRibbon.hidden = false;
-      endHeadline.textContent = 'TOP SNAKE!';
-      endMotivation.textContent = 'You claimed #1 in the arena — ready for a rematch?';
+      endHeadline.textContent = 'KING SNAKE!';
+      endMotivation.textContent = 'You hit #1! Ready for round 2?';
     } else if (bestScore > 0 && me.score > 0 && me.score >= Math.ceil(bestScore * 0.75)) {
       endRibbon.hidden = true;
       endHeadline.textContent = 'SO CLOSE!';
-      endMotivation.textContent = `Only ${bestScore - me.score} more to beat your best of ${bestScore}!`;
+      endMotivation.textContent = `Only ${bestScore - me.score} away from your best!`;
     } else if (me.score >= 40) {
       endRibbon.hidden = true;
       endHeadline.textContent = 'GREAT RUN!';
       endMotivation.textContent = bestScore > me.score
-        ? `Can you beat your best of ${bestScore} next round?`
-        : 'Jump back in and grow even bigger!';
+        ? `Awesome run! Beat ${bestScore} next!`
+        : 'Huge snake! Go even bigger!';
     } else {
       endRibbon.hidden = true;
       endHeadline.textContent = 'NICE TRY!';
       endMotivation.textContent = bestScore > me.score
-        ? `Your best is ${bestScore} — one more round to beat it!`
-        : 'Gobble those glowing trails and climb the board!';
+        ? `Beat ${bestScore} next round!`
+        : 'Grab glowing drops for 5x points!';
     }
     leaderboard.showResults();
   }
@@ -721,7 +721,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       runRank = ranked.indexOf(me) + 1;
       runTotal = ranked.length;
       runLength = me.length ?? me.body.length;
-      if (runRank > 0 && runRank < bestRankInRun) bestRankInRun = runRank;
+      if (me.score >= 10 && runRank > 0 && runRank < bestRankInRun) bestRankInRun = runRank;
       end.hidden = true;
     } else if (disconnectEl.hidden) {
       if (!celebratedDeath) {
