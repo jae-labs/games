@@ -1,10 +1,8 @@
-import { contactPoint, type LocalPull } from './snake-interactions.ts';
-import type { LiveItemCallbacks } from './snake-prediction.ts';
 import { drawRadar } from './snake-radar.ts';
 import { projectArena, SnapshotBuffer } from './snake-projection.ts';
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
@@ -25,20 +23,10 @@ const DROP_SPRITE_RADIUS = 11;
 const DROP_SPRITE_SCALE = DROP_SPRITE_SIZE / (DROP_SPRITE_RADIUS * 2);
 const FLASH_DEDUP_MS = 500;
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
-type LiveItems = {
-  stepLiveItems(me: Snake, now: number, state: GameState, callbacks?: LiveItemCallbacks): void;
-  getLocalPulls(): Iterable<LocalPull>;
-  isHiddenFood(x: number, y: number, now: number): boolean;
-  isHiddenDrop(id: number, now: number): boolean;
-  isHiddenPickup(x: number, y: number, kind: Power, now: number): boolean;
-  onEat?(): void;
-  onPowerup?(kind: Power): void;
-};
 
 export function createRenderer(
   canvas: HTMLCanvasElement,
-  localPose?: (now: number) => Snake | undefined,
-  liveItems?: LiveItems,
+  localAim?: () => number | undefined,
 ) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -205,7 +193,7 @@ export function createRenderer(
   }
 
   function creature(p: Pick<Snake, 'body' | 'colour' | 'look' | 'length' | 'angle' | 'boosting'> & Partial<Snake>,
-    cx: number, cy: number, halfW: number, halfH: number, now: number) {
+    cx: number, cy: number, halfW: number, halfH: number, now: number, gaze = 0) {
     const { colour, body } = p;
     const spawning = (p.spawning ?? 0) > 0;
     if (spawning) {
@@ -305,15 +293,14 @@ export function createRenderer(
     ctx.rotate(p.angle);
     ctx.save();
     ctx.rotate(-Math.PI / 2);
-    face(ctx, suit, now, shield);
+    face(ctx, suit, now, shield, gaze);
     ctx.restore();
     ctx.restore();
     if (spawning) ctx.restore();
   }
 
   let zoom = 1, lastPaint = 0;
-  const contacts = new Set<string>();
-  let previewContacts = false;
+  let bufferedOnline = false;
   function paint(now: number) {
     if (!state) return;
     frame = requestAnimationFrame(paint);
@@ -324,34 +311,11 @@ export function createRenderer(
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    const buffered = snapshots.sample(now, previewContacts);
+    const buffered = snapshots.sample(now, bufferedOnline);
     if (!buffered) return;
-    const liveMe = localPose?.(now);
-    const hasMe = buffered.state.players.some(p => p.id === playerId);
-    const opponentState = hasMe ? buffered.state : state;
-    const opponentPrev = hasMe ? buffered.previous : previous;
-    const opponentElapsed = hasMe ? buffered.elapsed : now - received;
-    const opponentSpan = hasMe ? buffered.span : TICK_MS;
-    const projection = projectArena(opponentState, opponentPrev, playerId, opponentElapsed, liveMe, opponentSpan);
+    const projection = projectArena(buffered.state, buffered.previous, playerId, buffered.elapsed, buffered.span);
     if (!projection) return;
-    const { players, me } = projection;
-    if (previewContacts && liveItems && me.alive) {
-      liveItems.stepLiveItems(me, now, state, {
-        onEat: () => {
-          bursts.push({ point: me.body[0], colour: me.colour, start: now, death: false });
-          liveItems.onEat?.();
-        },
-        onPowerup: kind => {
-          if (!flashes.some(f => f.id === me.id && f.kind === kind && now - f.start < FLASH_DEDUP_MS)) {
-            flashes.push({ id: me.id, kind, start: now });
-          }
-          liveItems.onPowerup?.(kind);
-        },
-      });
-    }
-    const itemT = Math.min(1, Math.max(0, (now - received) / TICK_MS));
-    const opponentT = Math.min(1, Math.max(0, opponentElapsed / opponentSpan));
-    const opponentOld = new Map(opponentPrev?.players.map(p => [p.id, p]));
+    const { players, old, me, t } = projection;
     const [cx, cy] = me.body[0];
     const desired = me.alive && me.powers?.vision ? .69 : 1;
     zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
@@ -384,57 +348,36 @@ export function createRenderer(
     ctx.fillStyle = fog;
     ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
     bg.ambient(ctx, now, cx, cy, halfW, halfH, dot);
-    for (const [a, b] of state.food) {
-      if (previewContacts && liveItems?.isHiddenFood(a, b, now)) continue;
+    for (const [a, b] of buffered.state.food) {
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
       orb(x, y, 6.5 + (a % 3) + Math.sin(now / 310 + a) * .75, orbColour(a, b));
     }
-    const lastFood = new Map(opponentPrev?.movingFood?.map(d => [d[0], d]));
-    for (const [id, a, b, colour, fromX, fromY] of opponentState.movingFood ?? []) {
+    const lastFood = new Map(buffered.previous?.movingFood?.map(d => [d[0], d]));
+    for (const [id, a, b, colour, fromX, fromY] of buffered.state.movingFood ?? []) {
       lastFood.delete(id);
       const dx = delta(a - fromX), dy = delta(b - fromY);
-      const x = delta(a - cx - dx * (1 - opponentT)), y = delta(b - cy - dy * (1 - opponentT));
+      const x = delta(a - cx - dx * (1 - t)), y = delta(b - cy - dy * (1 - t));
       for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, colour + '88');
       orb(x, y, 8, colour);
     }
     // Finish the final hop into the collecting head between buffered server frames.
     for (const [, a, b, colour] of lastFood.values()) {
-      const collector = opponentState.players.find(p => p.alive && p.score > (opponentOld.get(p.id)?.score ?? p.score)
+      const collector = buffered.state.players.find(p => p.alive && p.score > (old.get(p.id)?.score ?? p.score)
         && Math.hypot(delta(p.body[0][0] - a), delta(p.body[0][1] - b)) < 32);
-      if (!collector || opponentT >= 1) continue;
+      if (!collector || t >= 1) continue;
       const [x, y] = collector.body[0];
-      orb(delta(a - cx + delta(x - a) * opponentT), delta(b - cy + delta(y - b) * opponentT), 8 - 6 * opponentT, colour);
+      orb(delta(a - cx + delta(x - a) * t), delta(b - cy + delta(y - b) * t), 8 - 6 * t, colour);
     }
-    if (previewContacts && liveItems) {
-      for (const pull of liveItems.getLocalPulls()) {
-        const dx = delta(pull.x - pull.fromX), dy = delta(pull.y - pull.fromY);
-        const x = delta(pull.x - cx), y = delta(pull.y - cy);
-        for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, pull.colour + '88');
-        if (pull.kind === 'drop') {
-          const sprite = getDropSprite(pull.colour);
-          if (sprite) {
-            const half = 10 * DROP_SPRITE_SCALE;
-            ctx.drawImage(sprite, x - half, y - half, half * 2, half * 2);
-          } else {
-            orb(x, y, 10, pull.colour);
-          }
-        } else {
-          orb(x, y, 8, pull.colour);
-        }
-      }
-    }
-    for (const item of state.pickups ?? []) {
-      if (previewContacts && liveItems?.isHiddenPickup(item.x, item.y, item.kind, now)) continue;
+    for (const item of buffered.state.pickups ?? []) {
       const x = delta(item.x - cx), y = delta(item.y - cy);
       if (Math.abs(x) < halfW + 44 && Math.abs(y) < halfH + 44) capsule(x, y, item.kind, now);
     }
-    const oldDrops = new Map(previous?.drops?.map(d => [d[0], d]));
-    for (const [id, a, b, colour] of state.drops ?? []) {
-      if (previewContacts && liveItems?.isHiddenDrop(id, now)) continue;
+    const oldDrops = new Map(buffered.previous?.drops?.map(d => [d[0], d]));
+    for (const [id, a, b, colour] of buffered.state.drops ?? []) {
       const prior = oldDrops.get(id);
-      const x = delta(a - cx - (prior ? delta(a - prior[1]) * (1 - itemT) : 0));
-      const y = delta(b - cy - (prior ? delta(b - prior[2]) * (1 - itemT) : 0));
+      const x = delta(a - cx - (prior ? delta(a - prior[1]) * (1 - t) : 0));
+      const y = delta(b - cy - (prior ? delta(b - prior[2]) * (1 - t) : 0));
       if (Math.abs(x) > halfW + 46 || Math.abs(y) > halfH + 46) continue;
       const r = 10 + Math.sin(now / 125 + id) * 1.5;
       const sprite = getDropSprite(colour);
@@ -456,16 +399,13 @@ export function createRenderer(
         dot(x + side * Math.cos(angle) * 15, y + side * Math.sin(angle) * 15, 1.9, '#fff');
       }
     }
-    for (const p of players) if (p.alive) creature(p, cx, cy, halfW, halfH, now);
-    if (previewContacts) {
-      for (const other of players) {
-        const point = contactPoint(me, other);
-        if (!point) contacts.delete(other.id);
-        else if (!contacts.has(other.id)) {
-          contacts.add(other.id);
-          bursts.push({ point, colour: '#ffed58', start: now, death: false, contact: true });
-        }
-      }
+    const aim = localAim?.();
+    for (const p of players) {
+      if (!p.alive) continue;
+      const gaze = p.id === playerId && aim !== undefined && Number.isFinite(aim)
+        ? Math.atan2(Math.sin(aim - p.angle), Math.cos(aim - p.angle))
+        : 0;
+      creature(p, cx, cy, halfW, halfH, now, gaze);
     }
     for (let i = flashes.length - 1; i >= 0; i--) {
       const { id, kind, start } = flashes[i];
@@ -633,11 +573,8 @@ export function createRenderer(
       creature({ look, body, angle, colour: suits[look].colour, length: 20, boosting: false }, 0, 0, 120, 40, now);
       ctx.restore();
     },
-    update(next: GameState, id: string, predictContacts = false) {
-      previewContacts = predictContacts;
-      for (const key of contacts) {
-        if (!predictContacts || !next.players.some(p => p.id === key)) contacts.delete(key);
-      }
+    update(next: GameState, id: string, buffered = false) {
+      bufferedOnline = buffered;
       playerId = id;
       previous = state;
       state = next;
@@ -686,7 +623,7 @@ export function createRenderer(
       if (!frame) frame = requestAnimationFrame(paint);
     },
     stop() {
-      contacts.clear();
+      bufferedOnline = false;
       snapshots.reset();
       cancelAnimationFrame(frame);
       zoom = 1; lastPaint = 0;

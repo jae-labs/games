@@ -493,7 +493,7 @@ test('keeps an explicit room through lobby navigation and reconnect', async ({ p
   expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
 });
 
-test('previews pickups on a delayed connection and rolls back a missed pickup', async ({ page, context, baseURL }) => {
+test('updates HUD score and power-ups cleanly as delayed authoritative snapshots arrive', async ({ page, context, baseURL }) => {
   await installRoutes(context, baseURL);
   await page.addInitScript(() => {
     window.WebSocket = class {
@@ -512,7 +512,14 @@ test('previews pickups on a delayed connection and rolls back a missed pickup', 
             food: [[80, 0]], pickups: [{ x: 96, y: 0, kind: 'turbo' }],
           };
           this.onmessage({ data: JSON.stringify(frame) });
-          window.dispute = () => this.onmessage({ data: JSON.stringify({ ...frame, food: [], pickups: [] }) });
+          window.confirmPickup = () => this.onmessage({
+            data: JSON.stringify({
+              ...frame,
+              food: [],
+              pickups: [],
+              players: [{ ...player, score: 1, length: 20, powers: { turbo: 40 } }],
+            }),
+          });
         }, 500);
       }
       constructor() { queueMicrotask(() => this.onopen()); }
@@ -521,9 +528,9 @@ test('previews pickups on a delayed connection and rolls back a missed pickup', 
   });
   await page.goto('/#snakey');
   await page.locator('.snake-play').click();
-  await expect(page.locator('#snake-stats')).toContainText('Score 1');
-  await expect(page.locator('#snake-effects')).toContainText('Turbo');
-  await page.evaluate(() => window.dispute());
   await expect(page.locator('#snake-stats')).toContainText('Score 0');
   await expect(page.locator('#snake-effects')).not.toContainText('Turbo');
+  await page.evaluate(() => window.confirmPickup());
+  await expect(page.locator('#snake-stats')).toContainText('Score 1');
+  await expect(page.locator('#snake-effects')).toContainText('Turbo');
 });
