@@ -40,7 +40,7 @@ type Drop = Point & { id: number; colour: string; remaining: number };
 
 type Player = {
   powers: Timers; look: number; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
-  angle: number; target: number; boosting: boolean; boostTicks: number; length: number; spawning: number;
+  angle: number; target: number; boostHeld: boolean; boosting: boolean; boostTicks: number; length: number; spawning: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
   delta(a.x - b.x) ** 2 + delta(a.y - b.y) ** 2 <= radius ** 2;
@@ -97,35 +97,36 @@ export class SnakeGame {
     let best: { x: number; y: number; score: number } | undefined;
     let chosen: { x: number; y: number } | undefined;
 
-    for (let i = 0; i < 900; i++) {
+    // Index a trail once per spawn. Points outside this vertical band cannot
+    // violate a safe lane, even where the arena wraps at the top and bottom.
+    const rows: Point[][] = Array.from({ length: GRID_DIM }, () => []);
+    for (const p of live) {
+      for (const point of p.body) rows[Math.floor(wrap(point.y) / SPATIAL_CELL)].push(point);
+    }
+    const reach = Math.ceil(SAFE_SPAWN_RADIUS / SPATIAL_CELL);
+    candidates: for (let i = 0; i < 900; i++) {
       // In crowded arenas keep the best clear lane after a bounded sample.
       if (i >= 48 && best) break;
       const index = (start + i * 137) % 900;
       const x = index % 30 * 96, y = Math.floor(index / 30) * 96;
-      // Clear the entire starting trail plus immediate forward travel.
-      const inTightLane = (point: Point) => Math.abs(delta(point.y - y)) < 60 && Math.abs(delta(point.x - x)) < 220;
-      if (live.some(p => p.body.some(inTightLane))) continue;
-      if (live.length === 0) {
-        chosen = { x, y };
-        break;
-      }
-
-      const probes: Point[] = [{ x, y }, { x: wrap(x - 68), y }, { x: wrap(x - 136), y }];
-      let minBodyDistSq = Infinity;
+      let minBodyDistSq = minBodySq;
       let minHeadDistSq = Infinity;
       let hasWideLaneThreat = false;
+      for (const p of live) minHeadDistSq = Math.min(minHeadDistSq, distSq(p.body[0], { x, y }));
 
-      for (const p of live) {
-        const hd = distSq(p.body[0], probes[0]);
-        if (hd < minHeadDistSq) minHeadDistSq = hd;
-        for (const part of p.body) {
+      const row = y / SPATIAL_CELL;
+      for (let offset = -reach; offset <= reach; offset++) {
+        for (const part of rows[(row + offset + GRID_DIM) % GRID_DIM]) {
+          const dy = Math.abs(delta(part.y - y));
+          if (dy > SAFE_SPAWN_RADIUS) continue;
           const dx = delta(part.x - x);
-          const dy = delta(part.y - y);
-          if (Math.abs(dy) < 110 && dx > -260 && dx < 360) hasWideLaneThreat = true;
-          for (const probe of probes) {
-            const d = distSq(part, probe);
-            if (d < minBodyDistSq) minBodyDistSq = d;
-          }
+          if (dy < 60 && Math.abs(dx) < 220) continue candidates;
+          if (dy < 110 && dx > -260 && dx < 360) hasWideLaneThreat = true;
+          // Three probes cover the initial head, midpoint and tail.
+          if (dx > SAFE_SPAWN_RADIUS || dx < -SAFE_SPAWN_RADIUS - 136) continue;
+          const nearest = Math.min(Math.abs(dx), Math.abs(dx + 68), Math.abs(dx + 136));
+          minBodyDistSq = Math.min(minBodyDistSq, nearest * nearest + dy * dy);
+          if (best && minBodyDistSq < minBodySq && minBodyDistSq <= best.score) continue candidates;
         }
       }
 
@@ -143,7 +144,7 @@ export class SnakeGame {
     const { x, y } = spot;
     const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
     this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
-    return { body, steps: 0, powers: emptyTimers(), angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
+    return { body, steps: 0, powers: emptyTimers(), angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boostHeld: false, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
   }
 
   join(id: string, name: string, bot = false, appearance?: unknown): boolean {
@@ -195,7 +196,7 @@ export class SnakeGame {
       length,
       alive: true,
       score,
-      boosting: false,
+      boostHeld: false, boosting: false,
       boostTicks: 0,
       spawning: 0,
     });
@@ -264,7 +265,7 @@ export class SnakeGame {
     const p = this.players.get(id);
     if (!p?.alive || typeof angle !== 'number' || !Number.isFinite(angle) || typeof boost !== 'boolean') return;
     p.target = angle;
-    p.boosting = boost && !p.powers.turbo && !p.powers.slow && p.length > MIN_LENGTH;
+    p.boostHeld = boost;
   }
 
   respawn(id: string): boolean {
@@ -360,6 +361,7 @@ export class SnakeGame {
       if (p.spawning > 0) p.spawning--;
       p.angle = turnTowards(p.angle, p.target);
       const visibleLength = p.body.length;
+      p.boosting = p.boostHeld && !p.powers.turbo && !p.powers.slow && p.length > MIN_LENGTH;
       const speed = movement(p);
       p.steps = Math.ceil(speed);
       const stride = STEP * speed / p.steps;
@@ -462,7 +464,9 @@ export class SnakeGame {
       movingFood: this.movingFood.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour, ...d.from]),
       drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
       players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length, spawning }) => {
-        const partial = incremental && alive && steps > 0 && body.length > trailThreshold;
+        // A respawn has no prior trail that observers can extend.
+        const firstStep = spawning > 0 && spawning === this.spawnGraceTicks - 1;
+        const partial = incremental && !firstStep && alive && steps > 0 && body.length > trailThreshold;
         return { id, bot, name, colour, powers, alive, score, angle, boosting, look, length,
           spawning: spawning > 0 ? spawning : undefined,
           trailLength: partial ? body.length : undefined,

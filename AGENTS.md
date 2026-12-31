@@ -85,6 +85,7 @@ Browser games on Prisma Compute. The gallery and Snakey client live in `src/clie
 
 - `make ci` runs lint, type checks, tests and build.
 - `npm run dev` builds and starts the Prisma emulator.
+- `make load-test` runs a local 128-player simulation under Bun without accessing deployed services.
 
 ## Constraints
 

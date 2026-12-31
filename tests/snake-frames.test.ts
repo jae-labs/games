@@ -34,6 +34,7 @@ describe('arena frames', () => {
       bytes += encoded.length;
       expect(state?.food).toEqual(JSON.parse(full).food);
       expect(state?.pickups).toEqual(game.pickups);
+      expect(state?.drops).toEqual(game.snapshot().drops);
       for (const [index, p] of game.snapshot().players.entries()) {
         expect({ ...state!.players[index], trailLength: undefined }).toEqual(p);
       }

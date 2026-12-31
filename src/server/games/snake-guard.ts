@@ -1,4 +1,6 @@
-export const MAX_SNAKE_CONNECTIONS = 128;
+import { ROOMS, ROOM_SIZE } from '../../shared/snake-rooms.ts';
+
+export const MAX_SNAKE_CONNECTIONS = ROOMS.length * ROOM_SIZE;
 export const MAX_CONNECTIONS_PER_IP = 4;
 export const MAX_UPGRADES_PER_IP_WINDOW = 10;
 export const UPGRADE_WINDOW_MS = 60_000;
@@ -114,5 +116,20 @@ export class SnakeGuard {
 
   getIpConnections(ip: string): number {
     return this.connectionsByIp.get(ip) ?? 0;
+  }
+}
+
+// Allow short delivery bursts after jitter. Movement is still advanced only by the arena clock.
+export class SocketBudget {
+  private credits = 20;
+  private last = 0;
+
+  accept(now: number) {
+    const elapsed = Math.max(0, now - this.last);
+    this.last = now;
+    this.credits = Math.min(20, this.credits + elapsed / MIN_MESSAGE_INTERVAL_MS);
+    if (this.credits < 1) return false;
+    this.credits--;
+    return true;
   }
 }

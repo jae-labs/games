@@ -1,7 +1,27 @@
-import { restoreTrail, type GameState, type Position, type Snake } from './snake.ts';
+import { POWERS, emptyTimers, restoreTrail, type GameState, type Position, type Snake } from './snake.ts';
 
-type MovingSnake = Omit<Snake, 'name' | 'colour' | 'look' | 'bot'>;
+// Indexed fields avoid repeating object keys in every 20 Hz packet.
+// Timers follow POWERS order on both peers. Full frames carry named fields.
+type MovingSnake = [
+  id: string, score: number, alive: boolean, timers: number[], spawning: number,
+  angle: number, length: number, boosting: boolean, trailLength: number, body: Position[],
+];
+
+function packPlayer(p: Snake): MovingSnake {
+  return [p.id, p.score, p.alive, POWERS.map(kind => p.powers[kind]), p.spawning ?? 0,
+    p.angle, p.length, p.boosting, p.trailLength ?? 0, p.body];
+}
+
+function unpackPlayer(packet: MovingSnake, before: Snake): Snake {
+  const [id, score, alive, timers, spawning, angle, length, boosting, trailLength, body] = packet;
+  const powers = emptyTimers();
+  POWERS.forEach((kind, i) => { powers[kind] = timers[i]; });
+  return restoreTrail({ ...before, id, score, alive, powers, spawning: spawning || undefined,
+    angle, length, boosting, trailLength: trailLength || undefined, body }, before);
+}
+
 type DeltaFrame = Omit<GameState, 'food' | 'players' | 'pickups'> & {
+  expired: number[];
   removed: number[];
   added: Position[];
   players: MovingSnake[];
@@ -35,12 +55,17 @@ export class ArenaFrames {
       if (point && x === point[0] && y === point[1]) kept++;
       else removed.push(index);
     });
-    const { food, players, pickups, ...rest } = next;
+    const { food, players, pickups, drops, ...rest } = next;
+    const oldDrops = new Map(before.drops.map(drop => [drop[0], drop]));
+    const changed = drops.filter(([id, x, y]) => {
+      const old = oldDrops.get(id);
+      oldDrops.delete(id);
+      return !old || old[1] !== x || old[2] !== y;
+    });
     return {
-      ...rest, removed, added: food.slice(kept),
+      ...rest, removed, added: food.slice(kept), drops: changed, expired: [...oldDrops.keys()],
       pickups: JSON.stringify(pickups) === JSON.stringify(before.pickups) ? undefined : pickups,
-      players: players.map(({ id, score, alive, powers, spawning, angle, length, boosting, trailLength, body }) =>
-        ({ id, score, alive, powers, spawning, angle, length, boosting, trailLength, body })),
+      players: players.map(packPlayer),
     };
   }
 }
@@ -56,15 +81,16 @@ export function restoreFrame(frame: LegacyFrame | DeltaFrame, previous?: GameSta
     };
   }
   if (!previous) throw new Error('Arena delta requires a full frame');
-  const { removed, added, players, pickups, ...rest } = frame;
+  const { removed, added, players, pickups, expired, drops, ...rest } = frame;
+  const liveDrops = new Map(previous.drops.map(drop => [drop[0], drop]));
+  for (const id of expired) liveDrops.delete(id);
+  for (const drop of drops) liveDrops.set(drop[0], drop);
   const gone = new Set(removed);
   return {
     ...rest,
     pickups: pickups ?? previous.pickups,
     food: previous.food.filter((_, i) => !gone.has(i)).concat(added),
-    players: players.map(p => {
-      const before = old.get(p.id)!;
-      return restoreTrail({ ...before, trailLength: undefined, spawning: undefined, ...p }, before);
-    }),
+    drops: [...liveDrops.values()],
+    players: players.map(packet => unpackPlayer(packet, old.get(packet[0])!)),
   };
 }

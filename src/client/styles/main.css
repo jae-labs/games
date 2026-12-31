@@ -773,3 +773,13 @@ body:has(#snake-game[open]) { overflow: hidden; }
   color: #ffec54; font: 26px var(--font-snake-display); letter-spacing: .03em;
   background: radial-gradient(#322470, #0d0d30); pointer-events: none;
 }
+
+.snake-room-picker { font: 600 14px var(--font-snake-ui); color: #e3dcff; }
+.snake-room-picker .snake-options { margin: 5px 0; }
+.snake-room-picker small { color: #c7d0f5; font-size: 12px; }
+.snake-server-modal { max-height: 85dvh; overflow-y: auto; }
+.snake-server-grid { min-height: 115px; }
+@media (max-height: 460px) {
+  .snake-server-modal { padding: 10px; gap: 8px; }
+  .snake-room-picker strong { display: none; }
+}

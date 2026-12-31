@@ -10,14 +10,14 @@ function installMockSnakeSocket(page) {
     class MockSocket {
       static OPEN = 1;
       readyState = 1;
-      constructor() { window.snakeSocket = this; queueMicrotask(() => this.onopen?.()); }
+      constructor(url) { window.snakeUrl = String(url); window.snakeSocket = this; queueMicrotask(() => this.onopen?.()); }
       send(message) {
         window.snakeInput = JSON.parse(message); window.snakeLastAction = window.snakeInput.type;
         if (window.snakeLastAction !== 'join') return;
         window.joinLook = window.snakeInput.look;
         window.joinName = window.snakeInput.name;
         queueMicrotask(() => {
-          this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
+          this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice', room: Number(new URL(window.snakeUrl).searchParams.get('room')) || 1 }) });
           this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], pickups: [{ x: 0, y: -150, kind: 'magnet' }], drops: [[1, 0, 100, '#ff0099']], players: [
             { id: 'alice', name: 'Alice', look: window.joinLook, powers: { magnet: 90 }, colour: '#ff9952', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
             { id: 'bob', name: 'Bob', look: 2, colour: '#ffcd62', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
@@ -39,7 +39,7 @@ function installRoutes(context, baseURL) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ region: 'local', players: 4, bots: 7, capacity: 128, ts: Date.now() }),
+        body: JSON.stringify({ region: 'local', players: 4, bots: 7, capacity: 128, occupancy: [1, 0, 3, 0], ts: Date.now() }),
       });
     }
     if (pathname === '/api/snake/leaderboard') {
@@ -467,4 +467,28 @@ test('starts offline at every difficulty without arena requests or sockets', asy
     await page.locator('#snake-leave').click();
   }
   expect(traffic).toEqual([]);
+});
+
+
+test('keeps an explicit room through lobby navigation and reconnect', async ({ page, context, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/#snakey');
+  await page.locator('#snake-server-btn').click();
+  const room = page.getByRole('button', { name: 'Room 3', exact: true });
+  await room.click();
+  await expect(room).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.snake-server-tile').first()).toContainText('3/32 here');
+  await page.locator('.snake-server-tile').first().click();
+  await expect(page.locator('#snake-server-label')).toHaveText('Arena server · Room 3');
+  await page.locator('#snake-offline-mode').click();
+  await page.locator('#snake-online-mode').click();
+  await page.locator('.snake-play').click();
+  await expect(page.locator('#snake-connection')).toContainText('Room 3');
+  expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
+  await page.evaluate(() => window.snakeSocket.onclose?.());
+  await page.locator('#snake-retry').click();
+  await expect(page.locator('#snake-connection')).toContainText('Room 3');
+  expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
 });

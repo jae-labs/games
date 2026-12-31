@@ -1,3 +1,4 @@
+import { ROOMS, ROOM_SIZE, type RoomId } from '../../shared/snake-rooms.ts';
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
 
 const PROBE_TIMEOUT_MS = 3500;
@@ -10,6 +11,7 @@ export interface ServerEntry {
   url: string;
   latency: number | null;
   players: number | null;
+  occupancy?: (number | null)[];
   online: boolean | null; // null while probing
 }
 
@@ -35,14 +37,20 @@ function createSignalBars(bars: number, cls: string): HTMLElement {
   return wrap;
 }
 
-function playerLabel(server: ServerEntry): string {
+function playerLabel(server: ServerEntry, room: RoomId | null): string {
   if (server.online === false) return 'Offline';
+  if (room && server.occupancy) {
+    const count = server.occupancy[room - 1];
+    if (count === null) return 'Unavailable';
+    return count >= ROOM_SIZE ? 'Room full' : `${count}/${ROOM_SIZE} here`;
+  }
   if (server.players !== null) return `${server.players} online`;
   if (server.online === true) return 'Online';
   return 'Checking…';
 }
 
 export interface ServerPickerOptions {
+  room: () => RoomId | null;
   serverBtn: HTMLButtonElement;
   serverDialog: HTMLDialogElement;
   serverGrid: HTMLElement;
@@ -101,7 +109,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     const currentTier = signalTier(current);
     serverBtn.querySelector('.snake-server-btn-code')!.textContent = current.code;
     serverBtn.querySelector('.snake-server-btn-name')!.textContent = current.label;
-    serverBtn.querySelector('.snake-server-btn-players')!.textContent = checked && current.online !== null ? playerLabel(current) : 'Choose server';
+    serverBtn.querySelector('.snake-server-btn-players')!.textContent = checked && current.online !== null ? playerLabel(current, opts.room()) : 'Choose server';
     const pingSlot = serverBtn.querySelector('.snake-server-btn-ping')!;
     pingSlot.replaceChildren(
       createSignalBars(currentTier.bars, currentTier.cls),
@@ -146,7 +154,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
       const dotEl = document.createElement('i');
       dotEl.className = s.online === true ? 'online' : s.online === false ? 'off' : 'pending';
       dotEl.setAttribute('aria-hidden', 'true');
-      playersPill.append(dotEl, s.online === null && !probeController ? 'Not checked' : playerLabel(s));
+      playersPill.append(dotEl, s.online === null && !probeController ? 'Not checked' : playerLabel(s, opts.room()));
 
       const ms = document.createElement('span');
       ms.className = `snake-tile-ms ${tier.cls}`;
@@ -165,7 +173,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     }
   };
 
-  async function measureServer(server: ServerEntry, signal: AbortSignal): Promise<{ online: boolean; latency: number | null; players: number | null }> {
+  async function measureServer(server: ServerEntry, signal: AbortSignal): Promise<Pick<ServerEntry, 'online' | 'latency' | 'players' | 'occupancy'>> {
     const fetchWithTimeout = async (path: string) => {
       const target = new URL(path, server.url).toString();
       const timeout = AbortSignal.timeout(PROBE_TIMEOUT_MS);
@@ -179,11 +187,15 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     try {
       const { res, elapsed } = await fetchWithTimeout('/api/snake/status');
       if (!res.ok) return { online: false, latency: null, players: null };
-      const body = (await res.json()) as { players?: unknown };
+      const body = (await res.json()) as { players?: unknown; occupancy?: unknown };
       const players = typeof body.players === 'number' && Number.isFinite(body.players) && body.players >= 0
         ? Math.floor(body.players)
         : null;
-      return { online: true, latency: elapsed, players };
+      const counts = body.occupancy;
+      const occupancy = Array.isArray(counts) && counts.length === ROOMS.length
+        && counts.every(n => n === null || (Number.isInteger(n) && n >= 0 && n <= ROOM_SIZE))
+        ? counts : undefined;
+      return { online: true, latency: elapsed, players, occupancy };
     } catch {
       return { online: false, latency: null, players: null };
     }
@@ -194,6 +206,8 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     let best: ServerEntry | undefined;
     for (const s of servers) {
       if (s.online !== true || s.latency === null) continue;
+      const room = opts.room();
+      if (s.occupancy && !(room ? [s.occupancy[room - 1]] : s.occupancy).some(n => n !== null && n < ROOM_SIZE)) continue;
       if (!best || (best.latency ?? Infinity) > s.latency) best = s;
     }
     if (best) selectedServerId = best.id;

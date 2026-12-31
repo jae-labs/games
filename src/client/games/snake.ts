@@ -1,3 +1,5 @@
+import { arenaUrl, isRoom, ROOMS, type RoomId } from '../../shared/snake-rooms.ts';
+import { createIntentSender } from './snake-intent.ts';
 import { restoreFrame } from '../../shared/snake-frames.ts';
 import { suits } from '../../shared/snake-styles.ts';
 import { emptyTimers, POWER_SECONDS, type Snake, POWERS, TICK_MS, type GameState, type Timers } from '../../shared/snake.ts';
@@ -156,7 +158,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
             <div class="snake-rules">
               <p>Boost spends length. Turbo and Slow override boost. Glowing trails give 5× points.</p>
               <p>Go off one edge and pop out the other side.</p>
-              <p>Offline runs stay on this device. Playing with friends? Pick the same server.</p>
+              <p>Offline runs stay on this device. Playing with friends? Pick the same server and room.</p>
             </div>
           </div>
         </section>
@@ -170,6 +172,14 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
             <button type="button" id="snake-server-refresh" aria-label="Refresh servers" title="Refresh servers">↻</button>
             <button type="button" id="snake-server-close" aria-label="Close server picker" title="Close">×</button>
           </div>
+        </div>
+        <div class="snake-room-picker">
+          <strong>Room</strong>
+          <div class="snake-options" role="group" aria-label="Room">
+            <button type="button" data-room="0" aria-pressed="true">Auto</button>
+            ${ROOMS.map(id => `<button type="button" data-room="${id}" aria-label="Room ${id}" aria-pressed="false">${id}</button>`).join('')}
+          </div>
+          <small>Pick the same room and server as your friends.</small>
         </div>
         <div class="snake-server-grid" role="group" aria-label="Available servers"></div>
       </div>
@@ -332,7 +342,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
 
   let socket: WebSocket | null = null;
   let playerId = '', nickname = '', lastRanking = '';
-  let timer = 0, offlineTimer = 0, connectTimeout = 0;
+  let offlineTimer = 0, connectTimeout = 0;
   let alive = false;
   let prevScore = 0;
   let prevPowers: Timers = emptyTimers();
@@ -380,7 +390,20 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const botSettings = controls.querySelector<HTMLElement>('#snake-bots')!;
   const onlineSettings = controls.querySelector<HTMLElement>('#snake-online-settings')!;
   let difficulty: BotLevel = 'medium';
+  let requestedRoom: RoomId | null = null;
+  let joinedRoom: RoomId | null = null;
+  const roomButtons = controls.querySelectorAll<HTMLButtonElement>('[data-room]');
+  for (const button of roomButtons) {
+    button.onclick = () => {
+      const value = Number(button.dataset.room);
+      requestedRoom = isRoom(value) ? value : null;
+      serverPicker.render();
+      for (const option of roomButtons) option.setAttribute('aria-pressed', String(option === button));
+      controls.querySelector('#snake-server-label')!.textContent = requestedRoom ? `Arena server · Room ${requestedRoom}` : 'Arena server';
+    };
+  }
   const serverPicker = createServerPicker({
+    room: () => requestedRoom,
     serverBtn: controls.querySelector<HTMLButtonElement>('#snake-server-btn')!,
     serverDialog: controls.querySelector<HTMLDialogElement>('#snake-server-dialog')!,
     serverGrid: controls.querySelector<HTMLElement>('.snake-server-grid')!,
@@ -446,6 +469,8 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'respawn' }));
   };
 
+  const sender = createIntentSender(() =>
+    playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN ? socket : null);
   const input = createSnakeInput({
     game,
     canvas,
@@ -457,7 +482,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     onExit: () => exit(true),
     onRespawn: triggerRespawn,
     onUserGesture: () => audio.unlock(),
-    onIntent: () => sendIntent(),
+    onIntent: () => sender.turn(input.getAngle(), input.isBoosting()),
   });
 
   // Pages embeds the entire document beneath a fixed 64px navigation bar.
@@ -575,7 +600,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       case 'idle': connection.textContent = ''; break;
       case 'connecting': connection.textContent = 'Connecting…'; break;
       case 'retrying': connection.textContent = 'Retrying…'; break;
-      case 'online': connection.textContent = 'Playing online'; connection.classList.add('is-online'); break;
+      case 'online': connection.textContent = joinedRoom ? `Playing online · Room ${joinedRoom}` : 'Playing online'; connection.classList.add('is-online'); break;
       case 'offline': connection.textContent = 'Playing offline · ' + difficulty; connection.classList.add('is-offline'); break;
       case 'disconnected': connection.textContent = 'Disconnected'; connection.classList.add('is-disconnected'); break;
     }
@@ -592,9 +617,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const wasAlive = alive;
     if (alive !== me.alive) {
       alive = false;
-      clearTimeout(timer);
-      lastIntent = '';
-      lastIntentAt = -Infinity;
+      sender.reset();
       input.reset();
       input.setAngle(me.angle);
       alive = me.alive;
@@ -674,28 +697,8 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     }
   }
 
-  let lastIntentAt = -Infinity;
-  let lastIntent = '';
-  function sendIntent(repair = false) {
-    if (playMode !== 'online' || !alive || socket?.readyState !== WebSocket.OPEN) return;
-    const payload = JSON.stringify({ type: 'turn', angle: input.getAngle(), boost: input.isBoosting() });
-    if (!repair && payload === lastIntent) return;
-    clearTimeout(timer);
-    const wait = TICK_MS - (performance.now() - lastIntentAt);
-    if (wait > 0 || socket.bufferedAmount > 0) {
-      timer = window.setTimeout(() => sendIntent(true), socket.bufferedAmount > 0 ? TICK_MS : Math.ceil(wait));
-      return;
-    }
-    socket.send(payload);
-    const changed = lastIntent !== payload;
-    lastIntent = payload;
-    lastIntentAt = performance.now();
-    // Reassert after a burst in case a rate-limited turn was discarded.
-    timer = window.setTimeout(() => sendIntent(true), changed ? 125 : 1000);
-  }
-
   function showDisconnect(isRetry: boolean, closeReason = '') {
-    clearTimeout(timer);
+    sender.reset();
     leaderboard.clearPendingRefresh();
     playMode = 'disconnected';
     alive = false;
@@ -730,8 +733,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   function startOffline() {
     clearTimeout(connectTimeout);
     connectTimeout = 0;
-    clearTimeout(timer);
-    timer = 0;
+    sender.reset();
     clearInterval(offlineTimer);
     const current = socket;
     socket = null;
@@ -773,8 +775,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
 
     clearTimeout(connectTimeout);
     connectTimeout = 0;
-    clearTimeout(timer);
-    timer = 0;
+    sender.reset();
     clearInterval(offlineTimer);
     offlineTimer = 0;
     const current = socket;
@@ -853,8 +854,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     retryBtn.disabled = true;
     retryBtn.textContent = 'RETRYING…';
 
-    const url = new URL('/ws/snake', serverPicker.activeServer().url);
-    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    const room = isRetry ? joinedRoom ?? requestedRoom : requestedRoom;
+    if (!isRetry) joinedRoom = null;
+    const url = arenaUrl(serverPicker.activeServer().url, room);
     let current: WebSocket;
     try {
       current = new WebSocket(url);
@@ -878,6 +880,12 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       let data;
       try { data = JSON.parse(String(event.data)); } catch { return; }
       if (data.type === 'joined') {
+        if (room !== null && data.room !== room) {
+          exit(false);
+          status.textContent = 'This server cannot join that room. Try Auto or another server.';
+          return;
+        }
+        joinedRoom = isRoom(data.room) ? data.room : null;
         joinedThisSocket = true;
         playerId = data.id;
       } else if (data.type === 'state' && joinedThisSocket) {
