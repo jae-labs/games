@@ -296,9 +296,18 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const muteBtn = output.querySelector<HTMLButtonElement>('#snake-mute')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
   const prediction = new LocalPrediction();
-  const render = createRenderer(canvas, now => playMode === 'online'
-    ? prediction.sample(now, { angle: input.getAngle(), boost: input.isBoosting() })
-    : undefined);
+  const render = createRenderer(
+    canvas,
+    now => playMode === 'online'
+      ? prediction.sample(now, { angle: input.getAngle(), boost: input.isBoosting() })
+      : undefined,
+    {
+      consumeLive: (me, now, state) => { if (playMode === 'online') prediction.consumeLive(me, now, state); },
+      isHiddenFood: (x, y, now) => playMode === 'online' && prediction.isHiddenFood(x, y, now),
+      isHiddenDrop: (id, now) => playMode === 'online' && prediction.isHiddenDrop(id, now),
+      isHiddenPickup: (x, y, kind, now) => playMode === 'online' && prediction.isHiddenPickup(x, y, kind, now),
+    },
+  );
   render.setBackground(selectedBg);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
   const viewport = game.querySelector<HTMLElement>('.snake-viewport')!;

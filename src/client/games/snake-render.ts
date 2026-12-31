@@ -1,9 +1,9 @@
 import { contactPoint } from './snake-interactions.ts';
 import { drawRadar } from './snake-radar.ts';
-import { projectArena } from './snake-projection.ts';
+import { projectArena, SnapshotBuffer } from './snake-projection.ts';
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
@@ -19,14 +19,30 @@ const tau = Math.PI * 2;
 const ORB_SPRITE_SIZE = 64;
 const ORB_SPRITE_RADIUS = 10;
 const ORB_SPRITE_SCALE = ORB_SPRITE_SIZE / (ORB_SPRITE_RADIUS * 2); // 3.2
+const DROP_SPRITE_SIZE = 96;
+const DROP_SPRITE_RADIUS = 11;
+const DROP_SPRITE_SCALE = DROP_SPRITE_SIZE / (DROP_SPRITE_RADIUS * 2);
+const FLASH_DEDUP_MS = 500;
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
+type LiveItems = {
+  consumeLive(me: Snake, now: number, state: GameState): void;
+  isHiddenFood(x: number, y: number, now: number): boolean;
+  isHiddenDrop(id: number, now: number): boolean;
+  isHiddenPickup(x: number, y: number, kind: Power, now: number): boolean;
+};
 
-export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: number) => Snake | undefined) {
+export function createRenderer(
+  canvas: HTMLCanvasElement,
+  localPose?: (now: number) => Snake | undefined,
+  liveItems?: LiveItems,
+) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
   const effectPaths = new Map<Power, Path2D>();
   const orbSprites = new Map<string, HTMLCanvasElement>();
+  const dropSprites = new Map<string, HTMLCanvasElement>();
+  const snapshots = new SnapshotBuffer();
   let bgId: BackgroundId = DEFAULT_BACKGROUND_ID;
   const getEffectPath = (kind: Power) => {
     let p = effectPaths.get(kind);
@@ -69,6 +85,37 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
     g.arc(c - r * .35, c - r * .4, r * .21, 0, tau);
     g.fill();
     orbSprites.set(colour, sprite);
+    return sprite;
+  };
+  const getDropSprite = (colour: string) => {
+    let sprite = dropSprites.get(colour);
+    if (sprite) return sprite;
+    if (typeof document === 'undefined') return null;
+    sprite = document.createElement('canvas');
+    sprite.width = DROP_SPRITE_SIZE;
+    sprite.height = DROP_SPRITE_SIZE;
+    const g = sprite.getContext('2d');
+    if (!g) return null;
+    const c = DROP_SPRITE_SIZE / 2;
+    const r = DROP_SPRITE_RADIUS;
+    const halo = g.createRadialGradient(c, c, 0, c, c, r * 4);
+    halo.addColorStop(0, '#fff');
+    halo.addColorStop(.26, colour + 'ee');
+    halo.addColorStop(.55, colour + '55');
+    halo.addColorStop(1, colour + '00');
+    g.fillStyle = halo;
+    g.beginPath();
+    g.arc(c, c, r * 4, 0, tau);
+    g.fill();
+    g.fillStyle = colour;
+    g.beginPath();
+    g.arc(c, c, r, 0, tau);
+    g.fill();
+    g.fillStyle = '#fff';
+    g.beginPath();
+    g.arc(c, c, r * .68, 0, tau);
+    g.fill();
+    dropSprites.set(colour, sprite);
     return sprite;
   };
   for (const colour of orbColours) getOrbSprite(colour);
@@ -273,9 +320,20 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    const projection = projectArena(state, previous, playerId, now - received, localPose?.(now));
+    const buffered = snapshots.sample(now, previewContacts);
+    if (!buffered) return;
+    const liveMe = localPose?.(now);
+    const hasMe = buffered.state.players.some(p => p.id === playerId);
+    const opponentState = hasMe ? buffered.state : state;
+    const opponentPrev = hasMe ? buffered.previous : previous;
+    const opponentElapsed = hasMe ? buffered.elapsed : now - received;
+    const opponentSpan = hasMe ? buffered.span : TICK_MS;
+    const projection = projectArena(opponentState, opponentPrev, playerId, opponentElapsed, liveMe, opponentSpan);
     if (!projection) return;
-    const { players, old, me, t } = projection;
+    const { players, me } = projection;
+    if (previewContacts && liveItems && me.alive) liveItems.consumeLive(me, now, state);
+    const itemT = Math.min(1, Math.max(0, (now - received) / TICK_MS));
+    const latestOld = new Map(previous?.players.map(p => [p.id, p]));
     const [cx, cy] = me.body[0];
     const desired = me.alive && me.powers?.vision ? .69 : 1;
     zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
@@ -309,6 +367,7 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
     ctx.fillRect(-halfW, -halfH, halfW * 2, halfH * 2);
     bg.ambient(ctx, now, cx, cy, halfW, halfH, dot);
     for (const [a, b] of state.food) {
+      if (previewContacts && liveItems?.isHiddenFood(a, b, now)) continue;
       const x = delta(a - cx), y = delta(b - cy);
       if (Math.abs(x) > halfW + 20 || Math.abs(y) > halfH + 20) continue;
       orb(x, y, 6.5 + (a % 3) + Math.sin(now / 310 + a) * .75, orbColour(a, b));
@@ -317,37 +376,45 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
     for (const [id, a, b, colour, fromX, fromY] of state.movingFood ?? []) {
       lastFood.delete(id);
       const dx = delta(a - fromX), dy = delta(b - fromY);
-      const x = delta(a - cx - dx * (1 - t)), y = delta(b - cy - dy * (1 - t));
+      const x = delta(a - cx - dx * (1 - itemT)), y = delta(b - cy - dy * (1 - itemT));
       for (let i = 1; i <= 5; i++) dot(x - dx * i / 5, y - dy * i / 5, 6 - i, colour + '88');
       orb(x, y, 8, colour);
     }
     // Finish the final hop into the collecting head between server updates.
     for (const [, a, b, colour] of lastFood.values()) {
-      const collector = state.players.find(p => p.alive && p.score > (old.get(p.id)?.score ?? p.score)
+      const collector = state.players.find(p => p.alive && p.score > (latestOld.get(p.id)?.score ?? p.score)
         && Math.hypot(delta(p.body[0][0] - a), delta(p.body[0][1] - b)) < 32);
-      if (!collector || t >= 1) continue;
+      if (!collector || itemT >= 1) continue;
       const [x, y] = collector.body[0];
-      orb(delta(a - cx + delta(x - a) * t), delta(b - cy + delta(y - b) * t), 8 - 6 * t, colour);
+      orb(delta(a - cx + delta(x - a) * itemT), delta(b - cy + delta(y - b) * itemT), 8 - 6 * itemT, colour);
     }
     for (const item of state.pickups ?? []) {
+      if (previewContacts && liveItems?.isHiddenPickup(item.x, item.y, item.kind, now)) continue;
       const x = delta(item.x - cx), y = delta(item.y - cy);
       if (Math.abs(x) < halfW + 44 && Math.abs(y) < halfH + 44) capsule(x, y, item.kind, now);
     }
     const oldDrops = new Map(previous?.drops?.map(d => [d[0], d]));
     for (const [id, a, b, colour] of state.drops ?? []) {
+      if (previewContacts && liveItems?.isHiddenDrop(id, now)) continue;
       const prior = oldDrops.get(id);
-      const x = delta(a - cx - (prior ? delta(a - prior[1]) * (1 - t) : 0));
-      const y = delta(b - cy - (prior ? delta(b - prior[2]) * (1 - t) : 0));
+      const x = delta(a - cx - (prior ? delta(a - prior[1]) * (1 - itemT) : 0));
+      const y = delta(b - cy - (prior ? delta(b - prior[2]) * (1 - itemT) : 0));
       if (Math.abs(x) > halfW + 46 || Math.abs(y) > halfH + 46) continue;
       const r = 10 + Math.sin(now / 125 + id) * 1.5;
-      const halo = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
-      halo.addColorStop(0, '#fff');
-      halo.addColorStop(.26, colour + 'ee');
-      halo.addColorStop(.55, colour + '55');
-      halo.addColorStop(1, colour + '00');
-      dot(x, y, r * 4, halo);
-      dot(x, y, r, colour);
-      dot(x, y, r * .68, '#fff');
+      const sprite = getDropSprite(colour);
+      if (sprite) {
+        const half = r * DROP_SPRITE_SCALE;
+        ctx.drawImage(sprite, x - half, y - half, half * 2, half * 2);
+      } else {
+        const halo = ctx.createRadialGradient(x, y, 0, x, y, r * 4);
+        halo.addColorStop(0, '#fff');
+        halo.addColorStop(.26, colour + 'ee');
+        halo.addColorStop(.55, colour + '55');
+        halo.addColorStop(1, colour + '00');
+        dot(x, y, r * 4, halo);
+        dot(x, y, r, colour);
+        dot(x, y, r * .68, '#fff');
+      }
       for (const side of [-1, 1]) {
         const angle = now / 260 + id;
         dot(x + side * Math.cos(angle) * 15, y + side * Math.sin(angle) * 15, 1.9, '#fff');
@@ -539,12 +606,16 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
       previous = state;
       state = next;
       received = performance.now();
+      snapshots.push(next, received);
       const me = next.players.find(p => p.id === id);
       for (const p of next.players) {
         const before = previous?.players.find(old => old.id === p.id);
         if (before?.alive && p.alive) {
           for (const kind of POWERS) {
-            if ((p.powers?.[kind] ?? 0) > (before.powers?.[kind] ?? 0)) flashes.push({ id: p.id, kind, start: received });
+            if ((p.powers?.[kind] ?? 0) > (before.powers?.[kind] ?? 0)
+              && !flashes.some(f => f.id === p.id && f.kind === kind && received - f.start < FLASH_DEDUP_MS)) {
+              flashes.push({ id: p.id, kind, start: received });
+            }
           }
         }
         if (!before?.alive || (p.alive && (p.id !== id || p.score <= before.score))) continue;
@@ -580,6 +651,7 @@ export function createRenderer(canvas: HTMLCanvasElement, localPose?: (now: numb
     },
     stop() {
       contacts.clear();
+      snapshots.reset();
       cancelAnimationFrame(frame);
       zoom = 1; lastPaint = 0;
       flashes.length = 0;

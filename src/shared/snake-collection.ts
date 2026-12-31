@@ -50,7 +50,7 @@ function pull(orb: Point, target: Collector, points: number) {
   return true;
 }
 
-function applyPower(player: Collector, kind: Power) {
+export function applyPower(player: Collector, kind: Power) {
   const { powers } = player;
   const ticks = (seconds: number) => seconds * 1000 / TICK_MS;
   switch (kind) {
@@ -64,7 +64,7 @@ function applyPower(player: Collector, kind: Power) {
   }
 }
 
-export function collectItems(items: Items, survivors: Collector[], nextId: () => number) {
+export function collectItems(items: Items, survivors: Collector[], nextId: (x: number, y: number) => number) {
   items.pickups = items.pickups.filter(item => {
     const player = survivors.find(p => near(item, p.body[0], radius(p) + 22));
     if (!player) return true;
@@ -86,7 +86,7 @@ export function collectItems(items: Items, survivors: Collector[], nextId: () =>
   items.food = items.food.filter(f => {
     const target = nearest(f, survivors, 60);
     if (!target) return true;
-    const orb = { ...f, from: pack(f), colour: orbColour(f.x, f.y), id: nextId() };
+    const orb = { ...f, from: pack(f), colour: orbColour(f.x, f.y), id: nextId(f.x, f.y) };
     if (pull(orb, target, 1)) items.movingFood.push(orb);
     return false;
   });
