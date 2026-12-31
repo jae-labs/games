@@ -1,19 +1,23 @@
-import { ArenaReplay, copyMotion } from './snake-interactions.ts';
+import { ArenaReplay, copyMotion, emptyTombstones, foodKey, pickupKey } from './snake-interactions.ts';
 import { advanceMotion } from '../../shared/snake-motion.ts';
-import { delta, type GameState, TICK_MS, type Position, type Snake } from '../../shared/snake.ts';
+import { delta, radius, type GameState, TICK_MS, type Position, type Power, type Snake } from '../../shared/snake.ts';
 
 type Intent = { angle: number; boost: boolean };
 type Sent = Intent & { number: number; at: number };
-const MAX_LEAD_MS = 850;
-const MAX_GAP_MS = 200;
-const CORRECTION_MS = 85;
+const MAX_LEAD_MS = 1500;
+const MAX_GAP_MS = 350;
+const CORRECTION_MS = 120;
+const MAX_PENDING_INPUTS = 64;
 const clampLead = (ms: number) => Math.max(0, Math.min(MAX_LEAD_MS, ms));
 const arc = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
+const within = (a: Position, bx: number, by: number, range: number) =>
+  delta(a[0] - bx) ** 2 + delta(a[1] - by) ** 2 <= range ** 2;
 
 // Replay only our own controls from a copy of the latest confirmed state.
 // The snapshot returned to the game, HUD and offline handoff is never modified.
 export class LocalPrediction {
   private effects: Pick<Snake, 'powers' | 'score' | 'length' | 'boosting'>[] = [];
+  private tombstones = emptyTombstones();
   private confirmed?: Snake;
   private received = 0;
   private lead = 0;
@@ -22,8 +26,28 @@ export class LocalPrediction {
   private held: Intent = { angle: 0, boost: false };
   private correction?: { angle: number; body: Position[] };
 
+  private tombstoneExpiry(now: number) {
+    return now + Math.max(400, this.lead + 300);
+  }
+
+  private pruneTombstones(now: number, state: GameState) {
+    const stateFood = new Set(state.food.map(([x, y]) => foodKey(x, y)));
+    for (const [key, expiresAt] of this.tombstones.food) {
+      if (expiresAt <= now || !stateFood.has(key)) this.tombstones.food.delete(key);
+    }
+    const stateDrops = new Set(state.drops.map(([id]) => id));
+    for (const [id, expiresAt] of this.tombstones.drops) {
+      if (expiresAt <= now || !stateDrops.has(id)) this.tombstones.drops.delete(id);
+    }
+    const statePickups = new Set(state.pickups.map(p => pickupKey(p.x, p.y, p.kind)));
+    for (const [key, entry] of this.tombstones.pickups) {
+      if (entry.expiresAt <= now || !statePickups.has(key)) this.tombstones.pickups.delete(key);
+    }
+  }
+
   reset(roundTripMs = this.lead) {
     this.effects = [];
+    this.tombstones = emptyTombstones();
     this.confirmed = undefined;
     this.correction = undefined;
     this.pending = [];
@@ -33,7 +57,50 @@ export class LocalPrediction {
 
   sentTurn(angle: number, boost: boolean, at: number) {
     this.pending.push({ angle, boost, at, number: ++this.sent });
-    if (this.pending.length > 32) this.pending.shift();
+    if (this.pending.length > MAX_PENDING_INPUTS) this.pending.shift();
+  }
+
+  consumeLive(me: Snake, now: number, state: GameState) {
+    if (!me.alive || !me.body.length) return;
+    const head = me.body[0];
+    const headRadius = radius(me);
+    const expiresAt = this.tombstoneExpiry(now);
+    const orbRange = headRadius + 10;
+    const pickupRange = headRadius + 22;
+    for (const [x, y] of state.food) {
+      if (within(head, x, y, orbRange)) this.tombstones.food.set(foodKey(x, y), expiresAt);
+    }
+    for (const [id, x, y] of state.drops) {
+      if (within(head, x, y, orbRange)) this.tombstones.drops.set(id, expiresAt);
+    }
+    for (const item of state.pickups) {
+      if (within(head, item.x, item.y, pickupRange)) {
+        this.tombstones.pickups.set(pickupKey(item.x, item.y, item.kind), { expiresAt, kind: item.kind });
+      }
+    }
+  }
+
+  isHiddenFood(x: number, y: number, now: number) {
+    const key = foodKey(x, y);
+    const expiresAt = this.tombstones.food.get(key);
+    if (expiresAt === undefined) return false;
+    if (expiresAt <= now) { this.tombstones.food.delete(key); return false; }
+    return true;
+  }
+
+  isHiddenDrop(id: number, now: number) {
+    const expiresAt = this.tombstones.drops.get(id);
+    if (expiresAt === undefined) return false;
+    if (expiresAt <= now) { this.tombstones.drops.delete(id); return false; }
+    return true;
+  }
+
+  isHiddenPickup(x: number, y: number, kind: Power, now: number) {
+    const key = pickupKey(x, y, kind);
+    const entry = this.tombstones.pickups.get(key);
+    if (!entry) return false;
+    if (entry.expiresAt <= now) { this.tombstones.pickups.delete(key); return false; }
+    return true;
   }
 
   observe(me: Snake, now: number, state?: GameState) {
@@ -66,8 +133,18 @@ export class LocalPrediction {
     this.correction = undefined;
     this.effects = [];
     const steps = Math.floor(this.lead / TICK_MS);
-    const replay = state && me.inputAck !== undefined && steps ? new ArenaReplay(state, me, steps) : undefined;
+    if (state && me.inputAck !== undefined) this.pruneTombstones(now, state);
+    const replay = state && me.inputAck !== undefined && steps
+      ? new ArenaReplay(state, me, steps, this.tombstones)
+      : undefined;
     const next = this.sample(now, undefined, replay)!;
+    if (replay) {
+      const expiresAt = this.tombstoneExpiry(now);
+      const eaten = replay.consumed();
+      for (const key of eaten.food) this.tombstones.food.set(key, expiresAt);
+      for (const id of eaten.drops) this.tombstones.drops.set(id, expiresAt);
+      for (const { key, kind } of eaten.pickups) this.tombstones.pickups.set(key, { expiresAt, kind });
+    }
     const view = replay?.view(next);
     if (!previous) return view;
     const body = next.body.map(([x, y], i): Position => {

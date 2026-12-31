@@ -4,7 +4,7 @@ import { SnakeGame } from '../src/shared/snake-engine.ts';
 import { delta, TICK_MS } from '../src/shared/snake.ts';
 
 describe('local movement under network delay', () => {
-  it.each([500, 750])('tracks the offline trail before and after the %i ms echo', delay => {
+  it.each([500, 750, 1000, 1200])('tracks the offline trail before and after the %i ms echo', delay => {
     const game = new SnakeGame(() => .5);
     game.join('a', 'Alice');
     const read = () => structuredClone(game.snapshot().players[0]);
