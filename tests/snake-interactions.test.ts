@@ -3,7 +3,7 @@ import { contactPoint } from '../src/client/games/snake-interactions.ts';
 import { LocalPrediction } from '../src/client/games/snake-prediction.ts';
 import { projectArena } from '../src/client/games/snake-projection.ts';
 import { SnakeGame } from '../src/shared/snake-engine.ts';
-import { delta, SIZE, TICK_MS, wrap } from '../src/shared/snake.ts';
+import { delta, emptyTimers, SIZE, TICK_MS, wrap, type Power } from '../src/shared/snake.ts';
 
 function scenario() {
   const game = new SnakeGame(() => .5);
@@ -90,5 +90,24 @@ describe('online interaction replay', () => {
     const powers = { ...a.powers, shield: 1 };
     expect(contactPoint({ ...a, powers }, { ...b, powers })).toBeUndefined();
     expect(a.alive && b.alive).toBe(true);
+  });
+
+  it('ignores malformed pickup kinds without modifying powers or Object.prototype', () => {
+    const { game, prediction } = scenario();
+    const state = game.snapshot();
+    const me = state.players[0];
+    const [x, y] = me.body[0];
+    state.food = [];
+    state.pickups = [
+      { x, y, kind: '__proto__' as Power },
+      { x, y, kind: 'constructor' as Power },
+    ];
+    const protoKeysBefore = Object.getOwnPropertyNames(Object.prototype);
+    const view = prediction.observe(me, 0, state)!;
+    const { powers } = view.players[0];
+    expect(powers).toEqual(emptyTimers());
+    expect(Object.hasOwn(powers, 'constructor')).toBe(false);
+    expect(Object.getPrototypeOf(powers)).toBe(Object.prototype);
+    expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(protoKeysBefore);
   });
 });

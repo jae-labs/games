@@ -1,6 +1,6 @@
 import {
   delta, DROP_VALUE, MAX_BODY_LENGTH, orbColour, POWER_SECONDS, radius, TICK_MS, wrap,
-  type Pickup, type Point, type Position,
+  type Pickup, type Point, type Position, type Power,
 } from './snake.ts';
 import type { Motion } from './snake-motion.ts';
 
@@ -50,18 +50,25 @@ function pull(orb: Point, target: Collector, points: number) {
   return true;
 }
 
+function applyPower(player: Collector, kind: Power) {
+  const { powers } = player;
+  const ticks = (seconds: number) => seconds * 1000 / TICK_MS;
+  switch (kind) {
+    case 'vision': powers.vision = ticks(POWER_SECONDS.vision); return;
+    case 'shield': powers.shield = ticks(POWER_SECONDS.shield); return;
+    case 'giant': powers.mini = 0; powers.giant = ticks(POWER_SECONDS.giant); return;
+    case 'magnet': powers.magnet = ticks(POWER_SECONDS.magnet); return;
+    case 'turbo': powers.slow = 0; player.boosting = false; powers.turbo = ticks(POWER_SECONDS.turbo); return;
+    case 'mini': powers.giant = 0; powers.mini = ticks(POWER_SECONDS.mini); return;
+    case 'slow': powers.turbo = 0; player.boosting = false; powers.slow = ticks(POWER_SECONDS.slow); return;
+  }
+}
+
 export function collectItems(items: Items, survivors: Collector[], nextId: () => number) {
   items.pickups = items.pickups.filter(item => {
     const player = survivors.find(p => near(item, p.body[0], radius(p) + 22));
     if (!player) return true;
-    const { powers } = player;
-    if (item.kind === 'mini') powers.giant = 0;
-    if (item.kind === 'giant') powers.mini = 0;
-    if (item.kind === 'turbo' || item.kind === 'slow') {
-      powers[item.kind === 'slow' ? 'turbo' : 'slow'] = 0;
-      player.boosting = false;
-    }
-    powers[item.kind] = POWER_SECONDS[item.kind] * 1000 / TICK_MS;
+    applyPower(player, item.kind);
     return false;
   });
   items.drops = items.drops.filter(drop => {
