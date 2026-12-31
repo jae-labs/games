@@ -8,7 +8,8 @@ import { validateSnakeName } from '../../shared/snake-name.ts';
 import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 import { effects, createRenderer } from './snake-render.ts';
 import { createSnakeAudio } from './snake-audio.ts';
-import { createServerPicker } from './snake-servers.ts';
+import { createServerPicker, type ServerEntry } from './snake-servers.ts';
+import { classifyLatency, SessionLatencyGuard, type LatencyStatus } from './snake-latency.ts';
 import { createLeaderboardController } from './snake-leaderboard.ts';
 import { createSnakeInput } from './snake-input.ts';
 
@@ -105,6 +106,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
             <span class="snake-server-btn-ping"></span>
             <span class="snake-server-chevron" aria-hidden="true">▾</span>
           </button>
+          <div id="snake-latency-banner" class="snake-latency-banner" hidden role="status">
+            <span id="snake-latency-text"></span>
+            <button type="button" id="snake-switch-offline" class="snake-btn snake-btn-mint snake-btn-sm">PLAY OFFLINE</button>
+          </div>
         </div>
         <div id="snake-bots" hidden>
           <span class="snake-field-label" id="snake-level-label">Bot difficulty</span>
@@ -200,6 +205,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         <div id="snake-stats"></div>
         <div id="snake-effects"></div>
         <span id="snake-connection" role="status"></span>
+        <span id="snake-latency-hud" class="snake-latency-hud" hidden role="status"></span>
       </div>
       <aside class="snake-ranking" aria-label="Live arena ranking">
         <strong>LIVE RANKING</strong>
@@ -392,9 +398,38 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const onlineMode = controls.querySelector<HTMLButtonElement>('#snake-online-mode')!;
   const botSettings = controls.querySelector<HTMLElement>('#snake-bots')!;
   const onlineSettings = controls.querySelector<HTMLElement>('#snake-online-settings')!;
+  const latencyBanner = controls.querySelector<HTMLElement>('#snake-latency-banner')!;
+  const latencyText = controls.querySelector<HTMLElement>('#snake-latency-text')!;
+  const switchOfflineBtn = controls.querySelector<HTMLButtonElement>('#snake-switch-offline')!;
+  const latencyHud = output.querySelector<HTMLElement>('#snake-latency-hud')!;
+  const latencyGuard = new SessionLatencyGuard();
+  let latencyTimer = 0;
   let difficulty: BotLevel = 'medium';
   let requestedRoom: RoomId | null = null;
   let joinedRoom: RoomId | null = null;
+
+  function syncLatencyBanner(server: ServerEntry) {
+    latencyBanner.classList.remove('is-warn', 'is-blocked');
+    if (!botSettings.hidden) {
+      latencyBanner.hidden = true;
+      return;
+    }
+    const level = classifyLatency(server.latency);
+    if (level === 'block') {
+      latencyBanner.classList.add('is-blocked');
+      latencyText.textContent = `Slow connection (~${Math.round(server.latency!)} ms) — Online play is paused to keep controls smooth. Pick a closer server or play Offline!`;
+      switchOfflineBtn.hidden = false;
+      latencyBanner.hidden = false;
+    } else if (level === 'warn') {
+      latencyBanner.classList.add('is-warn');
+      latencyText.textContent = `High ping (~${Math.round(server.latency!)} ms) — steering may feel delayed. Try a closer server or Offline mode.`;
+      switchOfflineBtn.hidden = false;
+      latencyBanner.hidden = false;
+    } else {
+      latencyBanner.hidden = true;
+    }
+  }
+
   const roomButtons = controls.querySelectorAll<HTMLButtonElement>('[data-room]');
   for (const button of roomButtons) {
     button.onclick = () => {
@@ -412,8 +447,12 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     serverGrid: controls.querySelector<HTMLElement>('.snake-server-grid')!,
     serverRefresh: controls.querySelector<HTMLButtonElement>('#snake-server-refresh')!,
     serverClose: controls.querySelector<HTMLButtonElement>('#snake-server-close')!,
-    onServerChange: () => { if (!rankingPanel.hidden) void leaderboard.refresh(); },
+    onServerChange: server => {
+      syncLatencyBanner(server);
+      if (!rankingPanel.hidden) void leaderboard.refresh();
+    },
   });
+  syncLatencyBanner(serverPicker.activeServer());
 
   const leaderboard = createLeaderboardController({
     lobbyList: controls.querySelector<HTMLOListElement>('#snake-lobby-ranking')!,
@@ -449,7 +488,13 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     offlineMode.setAttribute('aria-pressed', String(offline));
     showPanel();
     serverPicker.cancel();
+    syncLatencyBanner(serverPicker.activeServer());
   }
+  switchOfflineBtn.onclick = () => {
+    audio.click();
+    status.textContent = '';
+    selectMode(true);
+  };
   onlineMode.onclick = () => selectMode(false);
   offlineMode.onclick = () => selectMode(true);
   const levels = botSettings.querySelectorAll<HTMLButtonElement>('[data-level]');
@@ -702,6 +747,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   }
 
   function showDisconnect(isRetry: boolean, closeReason = '') {
+    clearInterval(latencyTimer);
+    latencyTimer = 0;
+    latencyHud.hidden = true;
     sender.reset();
     leaderboard.clearPendingRefresh();
     playMode = 'disconnected';
@@ -712,7 +760,11 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     retryBtn.disabled = false;
     retryBtn.textContent = 'RETRY';
     const lowerReason = closeReason.toLowerCase();
-    if (lowerReason.includes('inactivity') || lowerReason.includes('game over') || lowerReason.includes('timed out')) {
+    if (lowerReason.includes('high latency')) {
+      disconnectTitle.textContent = 'Connection Too Slow';
+      disconnectMsg.textContent = 'Your ping stayed too high for smooth online play. Switch to Offline mode for instant, smooth controls!';
+      offlineBtn.textContent = hasJoinedOnline ? 'CONTINUE OFFLINE' : 'PLAY OFFLINE';
+    } else if (lowerReason.includes('inactivity') || lowerReason.includes('game over') || lowerReason.includes('timed out')) {
       disconnectTitle.textContent = 'Session Timed Out';
       disconnectMsg.textContent = lowerReason.includes('inactivity')
         ? 'Your session ended due to inactivity. Reconnect to jump back in, or play offline.'
@@ -737,6 +789,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   function startOffline() {
     clearTimeout(connectTimeout);
     connectTimeout = 0;
+    clearInterval(latencyTimer);
+    latencyTimer = 0;
+    latencyHud.hidden = true;
+    latencyGuard.reset();
     sender.reset();
     clearInterval(offlineTimer);
     const current = socket;
@@ -779,6 +835,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
 
     clearTimeout(connectTimeout);
     connectTimeout = 0;
+    clearInterval(latencyTimer);
+    latencyTimer = 0;
+    latencyHud.hidden = true;
+    latencyGuard.reset();
     sender.reset();
     clearInterval(offlineTimer);
     offlineTimer = 0;
@@ -845,6 +905,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   function connect(isRetry = false) {
     clearTimeout(connectTimeout);
     connectTimeout = 0;
+    clearInterval(latencyTimer);
+    latencyTimer = 0;
+    latencyHud.hidden = true;
+    latencyGuard.reset();
     clearInterval(offlineTimer);
     offlineTimer = 0;
     offlineGame = null;
@@ -871,13 +935,33 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     socket = current;
     let previous: GameState | undefined;
     let joinedThisSocket = false;
+    let joinSentAt = 0;
+    const handleLatencyStatus = (level: LatencyStatus) => {
+      if (socket !== current) return;
+      if (level === 'block') {
+        clearInterval(latencyTimer);
+        latencyTimer = 0;
+        latencyHud.hidden = true;
+        current.close(1000, 'High latency');
+      } else if (level === 'warn') {
+        latencyHud.textContent = 'Slow connection · Offline recommended';
+        latencyHud.hidden = false;
+      } else {
+        latencyHud.hidden = true;
+      }
+    };
     connectTimeout = window.setTimeout(() => {
       if (socket === current && !previous) current.close();
     }, CONNECT_TIMEOUT_MS);
 
     current.onopen = () => {
       if (socket !== current) return;
+      joinSentAt = performance.now();
       current.send(JSON.stringify({ type: 'join', compact: true, name: nickname, look: selected }));
+      latencyTimer = window.setInterval(() => {
+        if (socket !== current || playMode !== 'online') return;
+        handleLatencyStatus(latencyGuard.checkStall(performance.now()));
+      }, 1000);
     };
     current.onmessage = event => {
       if (socket !== current) return;
@@ -892,6 +976,8 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         joinedRoom = isRoom(data.room) ? data.room : null;
         joinedThisSocket = true;
         playerId = data.id;
+        const now = performance.now();
+        handleLatencyStatus(latencyGuard.recordJoin(now - joinSentAt, now));
       } else if (data.type === 'state' && joinedThisSocket) {
         if (!previous) {
           if (!data.food || !data.players.some((p: Snake) => p.id === playerId)) return;
@@ -905,6 +991,8 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           retryBtn.textContent = 'RETRY';
           setConnectionBadge('online');
         }
+        handleLatencyStatus(latencyGuard.recordPacket(performance.now()));
+        if (socket !== current) return;
         previous = restoreFrame(data, previous);
         update(previous);
       } else if (data.type === 'error') {
@@ -916,6 +1004,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       if (socket !== current || playMode === 'offline' || playMode === 'idle') return;
       clearTimeout(connectTimeout);
       connectTimeout = 0;
+      clearInterval(latencyTimer);
+      latencyTimer = 0;
+      latencyHud.hidden = true;
       socket = null;
       showDisconnect(isRetry, typeof event?.reason === 'string' ? event.reason : '');
     };
@@ -945,6 +1036,13 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         return;
       }
       nickname = validated.name;
+    }
+    if (botSettings.hidden) {
+      const active = serverPicker.activeServer();
+      if (classifyLatency(active.latency) === 'block') {
+        status.textContent = `Connection too slow (~${Math.round(active.latency!)} ms) for online play. Pick a closer server or switch to Offline.`;
+        return;
+      }
     }
     status.textContent = '';
     serverPicker.close();

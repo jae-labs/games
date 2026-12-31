@@ -32,7 +32,7 @@ export interface ArenaBackground {
   ) => void;
 }
 
-export const DEFAULT_BACKGROUND_ID: BackgroundId = 'cyber';
+export const DEFAULT_BACKGROUND_ID: BackgroundId = 'jungle';
 
 const tau = Math.PI * 2;
 
@@ -592,5 +592,5 @@ export function getBackground(id: unknown): ArenaBackground {
     const match = BACKGROUNDS.find((bg) => bg.id === id);
     if (match) return match;
   }
-  return BACKGROUNDS[0];
+  return BACKGROUNDS.find((bg) => bg.id === DEFAULT_BACKGROUND_ID) ?? BACKGROUNDS[0];
 }
