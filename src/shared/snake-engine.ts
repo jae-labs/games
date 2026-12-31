@@ -1,3 +1,4 @@
+import { BOT_LEVELS, steerBotDecision, type BotLevel } from './snake-bot.ts';
 import { collectItems } from './snake-collection.ts';
 import { advanceMotion, type Motion } from './snake-motion.ts';
 import { styleId, suits } from './snake-styles.ts';
@@ -19,13 +20,7 @@ import {
   type Snake,
 } from './snake.ts';
 
-export const BOT_LEVELS = {
-  easy: { delay: 10, focus: .15, lookAhead: 90 },
-  medium: { delay: 5, focus: .35, lookAhead: 130 },
-  hard: { delay: 2, focus: .75, lookAhead: 160 },
-  insane: { delay: 0, focus: .98, lookAhead: 190 },
-};
-export type BotLevel = keyof typeof BOT_LEVELS;
+export { BOT_LEVELS, type BotLevel };
 const FOOD_COUNT = 460;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
@@ -231,33 +226,17 @@ export class SnakeGame {
   private steerBot(p: Player, live: Player[]) {
     // Give each rival a reaction delay between steering decisions.
     if (p.cooldown > 0) { p.cooldown--; return; }
-    const { delay, focus, lookAhead } = BOT_LEVELS[this.difficulty];
+    const { delay } = BOT_LEVELS[this.difficulty];
     p.cooldown = delay + Math.floor(this.random() * Math.min(5, delay + 1));
-    const head = p.body[0];
-    const dx = Math.cos(p.angle), dy = Math.sin(p.angle);
-    let best = Infinity, target = p.angle;
-    for (const food of this.food) {
-      const x = delta(food.x - head.x), y = delta(food.y - head.y);
-      const distance = Math.hypot(x, y);
-      // Prefer reachable food ahead over tight circles around missed orbs.
-      const cost = distance - .55 * (x * dx + y * dy) + (distance < 55 && x * dx + y * dy < 35 ? 120 : 0);
-      if (cost < best) { best = cost; target = Math.atan2(y, x); }
-    }
-    // Wander between feeding runs so bots leave nearby orbs for players.
-    if (this.random() > focus) target = p.angle + (this.random() - .5) * 1.8;
-    let danger = lookAhead;
-    for (const other of live) {
-      if (other === p) continue;
-      for (const part of other.body) {
-        const x = delta(part.x - head.x), y = delta(part.y - head.y);
-        const ahead = x * dx + y * dy;
-        const side = y * dx - x * dy;
-        if (ahead <= 0 || ahead >= danger || Math.abs(side) > RADIUS * 3) continue;
-        danger = ahead;
-        target = p.angle + (side < 0 ? 1.3 : -1.3);
-      }
-    }
-    this.turn(p.id, target, danger === lookAhead && p.length > 32 && best > 60 && Math.cos(target - p.angle) > .95);
+    const decision = steerBotDecision(p, {
+      difficulty: this.difficulty,
+      live,
+      food: this.food,
+      drops: this.drops,
+      pickups: this.pickups,
+      random: this.random,
+    });
+    this.turn(p.id, decision.angle, decision.boost);
   }
 
   turn(id: string, angle: unknown, boost: unknown) {
@@ -353,7 +332,7 @@ export class SnakeGame {
     this.collect(live.filter(p => p.alive));
     for (const p of live) {
       if (p.alive) continue;
-      if (p.bot) p.cooldown = 50;
+      if (p.bot) p.cooldown = BOT_LEVELS[this.difficulty].respawnTicks;
       // Cap death drops by earned score so suicide-feeding can never multiply points.
       const earnedDrops = Math.floor(p.score / DROP_VALUE);
       const count = Math.min(MAX_DROPS, Math.ceil(p.body.length / 4), earnedDrops);
