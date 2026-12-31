@@ -63,11 +63,11 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
     const server = opts.getServer();
     renderList(opts.lobbyList, entries, 10, opts.getLobbyName());
     if (unavailable) {
-      opts.lobbyNote.textContent = `All-time ranking for ${server.label} is unavailable right now.`;
+      opts.lobbyNote.textContent = 'Scores are taking a nap. Try again soon!';
     } else if (entries.length === 0) {
-      opts.lobbyNote.textContent = `No online scores saved for ${server.label} yet — be the first!`;
+      opts.lobbyNote.textContent = `No scores on ${server.label} yet — be #1!`;
     } else {
-      opts.lobbyNote.textContent = `Top online scores for ${server.label}. Only online matches are saved.`;
+      opts.lobbyNote.textContent = `Top online scores on ${server.label}!`;
     }
 
     renderList(opts.endList, opts.getPlayMode() === 'offline' ? [] : entries, 5, opts.getActiveNickname());
@@ -75,16 +75,16 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
     if (opts.getPlayMode() === 'offline') {
       opts.endStatus.textContent = 'Offline · Not saved';
       opts.endStatus.classList.add('is-offline');
-      opts.endNote.textContent = 'Offline run — play online to save scores to the ranking.';
+      opts.endNote.textContent = 'Play Online to save your score on the board!';
       opts.endNote.hidden = false;
     } else if (unavailable) {
       opts.endStatus.textContent = 'Unavailable';
-      opts.endNote.textContent = 'Ranking could not be loaded right now.';
+      opts.endNote.textContent = 'Scores could not load right now.';
       opts.endNote.hidden = false;
     } else {
       opts.endStatus.textContent = `${server.code} · Online`;
       opts.endStatus.classList.add('is-online');
-      opts.endNote.textContent = entries.length === 0 ? `No online scores saved for ${server.label} yet — be the first!` : '';
+      opts.endNote.textContent = entries.length === 0 ? `No scores on ${server.label} yet — be #1!` : '';
       opts.endNote.hidden = entries.length > 0;
     }
   };
@@ -135,7 +135,7 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
     refresh,
     showLocal(best) {
       opts.lobbyList.replaceChildren();
-      opts.lobbyNote.textContent = `Best on this device · ${best}. Switch to Online for server rankings.`;
+      opts.lobbyNote.textContent = `Best on this device · ${best}. Play Online for top scores!`;
     },
     clearPendingRefresh,
     showResults() {

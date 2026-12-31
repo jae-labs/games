@@ -76,7 +76,7 @@ export function validateSnakeName(raw: unknown): SnakeNameValidation {
     return {
       ok: false,
       reason: 'empty',
-      message: 'Enter a single-word name using letters and numbers only.',
+      message: 'Use one single word with letters and numbers only.',
     };
   }
   const trimmed = raw.trim();
@@ -84,21 +84,21 @@ export function validateSnakeName(raw: unknown): SnakeNameValidation {
     return {
       ok: false,
       reason: 'empty',
-      message: 'Enter a single-word name using letters and numbers only.',
+      message: 'Use one single word with letters and numbers only.',
     };
   }
   if (!SNAKE_NAME_PATTERN.test(trimmed)) {
     return {
       ok: false,
       reason: 'format',
-      message: 'Name must be a single word with letters and numbers only (no spaces or special characters).',
+      message: 'Use one single word — letters and numbers only!',
     };
   }
   if (containsProfanity(trimmed)) {
     return {
       ok: false,
       reason: 'profanity',
-      message: 'That name is not allowed. Please pick another name.',
+      message: 'That name is not allowed. Pick a fun one!',
     };
   }
   return { ok: true, name: trimmed };

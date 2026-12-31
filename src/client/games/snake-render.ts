@@ -6,13 +6,13 @@ import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RA
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
-  vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
-  shield: { name: 'Shield', colour: '#41eaff', icon: 'M0 -13 L11 -9 V-1 Q11 8 0 14 Q-11 8 -11 -1 V-9 Z M-5 0 L-1 4 L6 -4' },
-  giant: { name: 'Giant', colour: '#ffe64c', icon: 'M-11 1 L0 -10 L11 1 M-11 11 L0 0 L11 11' },
-  turbo: { name: 'Turbo', colour: '#ff9254', icon: 'M3 -14 L-10 2 H-1 L-4 14 L11 -3 H2 Z' },
-  mini: { name: 'Mini', colour: '#79ff94', icon: 'M-11 -11 L-3 -3 M-11 -3 H-3 V-11 M11 11 L3 3 M11 3 H3 V11' },
-  slow: { name: 'Slow', colour: '#93aeff', icon: 'M-10 -10 L0 0 L10 -10 M-10 1 L0 11 L10 1' },
-  magnet: { name: 'Super Magnet', colour: '#ff59a7', icon: 'M-11 -11 V2 A11 11 0 0 0 11 2 V-11 H4 V2 A4 4 0 0 1 -4 2 V-11 Z M-11 -4 H-4 M4 -4 H11' },
+  vision: { name: 'Wide View', colour: '#b997ff', ink: '#612cc9', icon: 'M-13 0 Q0 -13 13 0 Q0 13 -13 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
+  shield: { name: 'Shield', colour: '#41eaff', ink: '#006f91', icon: 'M0 -13 L11 -9 V-1 Q11 8 0 14 Q-11 8 -11 -1 V-9 Z M-4.5 0 L-1 3.5 L5.5 -3.5' },
+  giant: { name: 'Giant', colour: '#ffe64c', ink: '#9c5a00', icon: 'M-4 -4 L-12 -12 M-12 -6 V-12 H-6 M4 -4 L12 -12 M6 -12 H12 V-6 M4 4 L12 12 M12 6 V12 H6 M-4 4 L-12 12 M-6 12 H-12 V6' },
+  turbo: { name: 'Turbo', colour: '#ff9254', ink: '#bf4200', icon: 'M3 -14 L-10 2 H-1 L-4 14 L11 -3 H2 Z' },
+  mini: { name: 'Mini', colour: '#79ff94', ink: '#137532', icon: 'M-12 -12 L-4 -4 M-10 -4 H-4 V-10 M12 -12 L4 -4 M10 -4 H4 V-10 M12 12 L4 4 M10 4 H4 V10 M-12 12 L-4 4 M-10 4 H-4 V10' },
+  slow: { name: 'Slow', colour: '#93aeff', ink: '#294ec2', icon: 'M-11 4 C-11 -9 7 -9 7 4 Z M-6 4 C-6 -2 2 -2 2 4 M7 2 C11 2 14 -1 14 -4 C14 -7 9 -7 8 -2 M-8 4 V10 M3 4 V10 M-11 3 L-14 5' },
+  magnet: { name: 'Super Magnet', colour: '#ff59a7', ink: '#b81462', icon: 'M-10 -11 V1 A10 10 0 0 0 10 1 V-11 H4 V1 A4 4 0 0 1 -4 1 V-11 Z M-10 -5 H-4 M4 -5 H10' },
 };
 const tau = Math.PI * 2;
 const ORB_SPRITE_SIZE = 64;
@@ -178,11 +178,11 @@ export function createRenderer(
     ctx.translate(x, y);
     const r = 28 + Math.sin(now / 310 + x / 75);
     const bubble = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-    bubble.addColorStop(0, '#080824'); bubble.addColorStop(.7, '#211633');
+    bubble.addColorStop(0, '#0d1e38'); bubble.addColorStop(.7, '#1a3357');
     bubble.addColorStop(.95, colour + 'aa'); bubble.addColorStop(1, '#fff');
     ctx.shadowColor = colour; ctx.shadowBlur = 12;
     dot(0, 0, r, bubble);
-    ctx.strokeStyle = colour; ctx.lineWidth = 3.5; ctx.lineJoin = ctx.lineCap = 'round';
+    ctx.strokeStyle = colour; ctx.lineWidth = 2.8; ctx.lineJoin = ctx.lineCap = 'round';
     ctx.stroke(getEffectPath(kind));
     ctx.shadowBlur = 0;
     ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
