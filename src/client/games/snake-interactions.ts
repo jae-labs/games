@@ -6,6 +6,17 @@ import {
 } from '../../shared/snake.ts';
 
 type Actor = Motion & { score: number };
+export type LocalPull = {
+  key: string;
+  kind: 'food' | 'drop';
+  dropId?: number;
+  x: number;
+  y: number;
+  fromX: number;
+  fromY: number;
+  colour: string;
+  points: number;
+};
 export type Tombstones = {
   food: Map<string, number>;
   drops: Map<number, number>;

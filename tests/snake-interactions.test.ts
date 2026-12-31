@@ -178,4 +178,85 @@ describe('online interaction replay', () => {
     expect(Object.getPrototypeOf(powers)).toBe(Object.prototype);
     expect(Object.getOwnPropertyNames(Object.prototype)).toEqual(protoKeysBefore);
   });
+
+  it('advances opponents smoothly across a stall and five-packet burst on server clock', () => {
+    const { game } = scenario();
+    const base = game.snapshot();
+    const me = base.players[0];
+    const frameAt = (x: number) => ({
+      ...base,
+      players: [me, { ...me, id: 'b', body: [[x, 0] as [number, number]] }],
+    });
+    const buffer = new SnapshotBuffer();
+    buffer.push(frameAt(0), 0);
+    // Simulate a 250 ms TCP stall followed by a 5-packet burst in 4 ms.
+    for (let i = 1; i <= 5; i++) buffer.push(frameAt(i * 10), 250 + i);
+    const positions: number[] = [];
+    for (let t = 250; t <= 410; t += 16) {
+      const sample = buffer.sample(t, true)!;
+      const arena = projectArena(sample.state, sample.previous, 'a', sample.elapsed, me, sample.span)!;
+      positions.push(arena.players[1].body[0][0]);
+    }
+    for (let i = 1; i < positions.length; i++) {
+      expect(positions[i]).toBeGreaterThanOrEqual(positions[i - 1]);
+      expect(positions[i] - positions[i - 1]).toBeLessThan(10);
+    }
+    expect(positions.at(-1)).toBeGreaterThan(20);
+    expect(positions.at(-1)).toBeLessThanOrEqual(50);
+  });
+
+  it('does not jump the local snake when five server packets arrive in a burst', () => {
+    const { game, prediction } = scenario();
+    prediction.reset(1000);
+    const state = game.snapshot();
+    state.food = [];
+    state.pickups = [];
+    const me = state.players[0];
+    prediction.observe(me, 0, state);
+    const before = prediction.sample(16, { angle: 0, boost: false })!;
+    for (let i = 1; i <= 5; i++) {
+      const burstMe = { ...me, body: [[wrap(me.body[0][0] + i * 8), me.body[0][1]] as [number, number]] };
+      prediction.observe(burstMe, 16 + i * 0.2, { ...state, players: [burstMe] });
+    }
+    const after = prediction.sample(17, { angle: 0, boost: false })!;
+    expect(Math.hypot(after.body[0][0] - before.body[0][0], after.body[0][1] - before.body[0][1])).toBeLessThan(2);
+  });
+
+  it('pulls nearby orbs smoothly into localPulls, tombstones them past 1200 ms, and rolls back on dispute', () => {
+    const { game, prediction } = scenario();
+    prediction.reset(1000);
+    const state = game.snapshot();
+    const me = state.players[0];
+    const [x, y] = me.body[0];
+    const foodPos: [number, number] = [wrap(x + 48), y];
+    state.food = [];
+    state.pickups = [];
+    state.drops = [];
+    prediction.observe(me, 0, state);
+
+    const liveState = { ...state, food: [foodPos] };
+    let eats = 0;
+    const liveMe = { ...me, body: [[x, y] as [number, number]] };
+    prediction.stepLiveItems(liveMe, 16, liveState, { onEat: () => eats++ });
+    const pulls = [...prediction.getLocalPulls()];
+    expect(pulls).toHaveLength(1);
+    expect(pulls[0].x).toBeLessThan(foodPos[0]);
+    expect(prediction.isHiddenFood(foodPos[0], foodPos[1], 16)).toBe(true);
+    expect(eats).toBe(0);
+
+    // Advance suction frames until the orb reaches the head and is consumed.
+    for (let t = 32; t <= 200; t += 16) {
+      prediction.stepLiveItems(liveMe, t, liveState, { onEat: () => eats++ });
+    }
+    expect(eats).toBe(1);
+    expect([...prediction.getLocalPulls()]).toHaveLength(0);
+    expect(prediction.liveHud()!.score).toBe(1);
+    // Stale frame > 1200 ms later still keeps it tombstoned (TTL = lead + 800 = 1800 ms).
+    expect(prediction.isHiddenFood(foodPos[0], foodPos[1], 1300)).toBe(true);
+
+    // Server removes orb without awarding score -> immediate rollback.
+    const disputed = prediction.observe(me, 300, { ...state, food: [] })!;
+    expect(disputed.players[0].score).toBe(0);
+    expect(prediction.isHiddenFood(foodPos[0], foodPos[1], 300)).toBe(false);
+  });
 });
