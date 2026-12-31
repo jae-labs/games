@@ -123,7 +123,7 @@ describe('multiplayer snake', () => {
     game.tick();
     expect(a.alive).toBe(false);
     expect(b.alive).toBe(true);
-    expect(game.snapshot().drops).toHaveLength(1);
+    expect(game.snapshot().drops).toHaveLength(0);
 
     const marathon = new SnakeGame(() => 0.5, 0);
     marathon.join('m', 'Alice');
@@ -141,6 +141,7 @@ describe('multiplayer snake', () => {
 
   function singleDrop() {
     const { game, a, b } = arena();
+    a.score = 5;
     a.body = [{ x: 0, y: 100 }];
     b.body = Array.from({ length: 10 }, (_, i) => ({ x: 90 - i * 8, y: 100 }));
     game.tick();
@@ -286,8 +287,8 @@ describe('multiplayer snake', () => {
   it('scales thickness with length and caps independently of length', () => {
     expect([18, 35, 36, 74, 75, 129, 130, 219, 220, 359, 360, 10000].map(length => radius({ length })))
       .toEqual([13, 13, 15, 15, 17, 17, 20, 20, 23, 23, 26, 26]);
-    expect(radius({ length: 18, powers: { vision: 0, shield: 0, giant: 10, magnet: 0 } })).toBe(21);
-    expect(radius({ length: 500, powers: { vision: 0, shield: 0, giant: 10, magnet: 0 } })).toBe(38);
+    expect(radius({ length: 18, powers: { vision: 0, shield: 0, giant: 10, magnet: 0, mini: 0, slow: 0, turbo: 0 } })).toBe(21);
+    expect(radius({ length: 500, powers: { vision: 0, shield: 0, giant: 10, magnet: 0, mini: 0, slow: 0, turbo: 0 } })).toBe(38);
   });
 
   it('spawns new snakes well away from existing players and heads', () => {
@@ -450,7 +451,7 @@ describe('snake offline continuation', () => {
       score: 42,
       length: 55,
       angle: 0.7,
-      powers: { vision: 50, shield: 0, giant: 20, magnet: 0 },
+      powers: { vision: 50, shield: 0, giant: 20, magnet: 0, mini: 0, slow: 0, turbo: 0 },
       body: [[120, 120], [112, 120], [104, 120]],
     });
     expect(ok).toBe(true);
@@ -460,7 +461,7 @@ describe('snake offline continuation', () => {
     expect(p.score).toBe(42);
     expect(p.length).toBe(55);
     expect(p.look).toBe(4);
-    expect(p.powers).toEqual({ vision: 50, shield: 0, giant: 20, magnet: 0 });
+    expect(p.powers).toEqual({ vision: 50, shield: 0, giant: 20, magnet: 0, mini: 0, slow: 0, turbo: 0 });
     expect(game.status(128)).toEqual({ players: 1, bots: 7, capacity: 128 });
   });
 });
@@ -522,7 +523,7 @@ describe('snake protections', () => {
     expect(guard.isMessageAllowed(lastMsg)).toBe(true);
   });
 
-  it('drops only one orb when a fresh spawn with zero score dies', () => {
+  it('does not mint points when a fresh spawn dies', () => {
     const { game, a, b } = arena();
     expect(a.score).toBe(0);
     expect(a.body.length).toBe(START_LENGTH);
@@ -530,7 +531,7 @@ describe('snake protections', () => {
     b.body = [{ x: x + 28, y }, { x: x + 20, y }, { x: x + 12, y }];
     game.tick();
     expect(a.alive).toBe(false);
-    expect(game.snapshot().drops).toHaveLength(1);
+    expect(game.snapshot().drops).toHaveLength(0);
   });
 
   it('caches /api/snake/status for 1 second per region before refreshing', async () => {
@@ -858,3 +859,30 @@ describe('snake guard reservation, metrics, and toroidal spatial hash', () => {
 
 
 
+
+describe('anonymous player commands', () => {
+  it('accepts intent only and rejects claims about game state', async () => {
+    const { parseSnakeCommand } = await import('../src/server/games/snake-command.ts');
+    const turn = { type: 'turn', angle: 1, boost: false };
+    const join = { type: 'join', name: 'Alice', look: 3, compact: true };
+    for (const valid of [turn, join, { type: 'leave' }, { type: 'respawn' }]) {
+      expect(parseSnakeCommand(JSON.stringify(valid))).toEqual(valid);
+      for (const key of ['score', 'powers', 'id', 'speed', 'length', 'bot']) {
+        expect(parseSnakeCommand(JSON.stringify({ ...valid, [key]: 42 }))).toBeNull();
+      }
+    }
+    for (const invalid of ['null', '[]', '{', '{"type":"turn","angle":1e999,"boost":true}', '{"type":"score"}']) {
+      expect(parseSnakeCommand(invalid)).toBeNull();
+    }
+  });
+});
+
+it('bounds the connection history and admits new networks after expiry', async () => {
+  const { SnakeGuard, UPGRADE_WINDOW_MS } = await import('../src/server/games/snake-guard.ts');
+  let now = 0;
+  const guard = new SnakeGuard(() => now);
+  for (let i = 0; i < 1024; i++) expect(guard.checkUpgrade('ip-' + i).ok).toBe(true);
+  expect(guard.checkUpgrade('next')).toMatchObject({ ok: false, status: 429 });
+  now += UPGRADE_WINDOW_MS;
+  expect(guard.checkUpgrade('next').ok).toBe(true);
+});

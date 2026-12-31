@@ -53,11 +53,14 @@ export class SnakeGuard {
         return { ok: false, status: 429, message: 'Too many connection attempts. Please wait a moment.' };
       }
 
+      if (!this.upgradesByIp.has(ip) && this.upgradesByIp.size >= MAX_TRACKED_IPS) {
+        this.pruneExpiredUpgrades(now);
+        if (this.upgradesByIp.size >= MAX_TRACKED_IPS) {
+          return { ok: false, status: 429, message: 'Too many connection attempts. Please wait a moment.' };
+        }
+      }
       recent.push(now);
       this.upgradesByIp.set(ip, recent);
-      if (this.upgradesByIp.size > MAX_TRACKED_IPS) {
-        this.pruneExpiredUpgrades(now);
-      }
     }
 
     return { ok: true };

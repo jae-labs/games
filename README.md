@@ -50,6 +50,18 @@ service.ts                 Prisma Compute service definition
 prisma.config.ts           Prisma CLI and regional configuration
 ```
 
+## Snakey sessions
+
+- **Offline** runs the shared simulation in the browser with seven bots. Easy, Medium, Hard and Insane change reaction delay, food targeting and hazard detection. The page must already be loaded. The local best stays on the device.
+- **Online** connects to the selected region. Opening the server picker measures each region once per lobby session. Refresh repeats the check. The displayed time includes HTTP connection setup and any server startup delay.
+- **Controls** use drag, mouse, arrows or WASD. Double-tap and hold, click or hold Space to boost. Turbo moves three steps per tick for four seconds. Slow moves five pixels per tick for five seconds. Both override paid boost. Mini reduces collision radius for eight seconds and cancels Giant.
+
+The server owns the arena, including movement, pickups, collisions, respawns and scores. Anonymous names identify leaderboard entries and are not proof of identity. A valid stream of controls can still be automated.
+
+Each online session uses one WebSocket. A join with `compact: true` requests a full state followed by changes to trails, food and pickups at 20 Hz. A full state follows every 40 ticks and on subscription. Older clients retain their original frame format. A dead player receives the final state, then stops receiving frames until respawn. The simulation stops when the last human leaves.
+
+The connection limit is an admission ceiling. Before increasing it, load-test simultaneous joins, sustained movement, slow receivers and reconnects. Track tick duration against the 50 ms budget, outbound bytes per second, client frame time and disconnects. Replicas have independent in-memory arenas, so keeping friends together across replicas requires routing them to the same room.
+
 ## Regional configuration
 
 The regional Prisma hostnames live in `src/shared/deployed-nodes.json`. Scores and arenas are scoped to their server instance.

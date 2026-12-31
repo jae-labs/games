@@ -54,7 +54,7 @@ export interface ServerPickerOptions {
 export interface ServerPicker {
   activeServer(): ServerEntry;
   render(): void;
-  probe(): void;
+  cancel(): void;
   setDisabled(disabled: boolean): void;
   close(): void;
   destroy(): void;
@@ -92,7 +92,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
   let selectedServerId = servers.find(s => s.id === defaultRegionId)?.id ?? servers[0].id;
   let userPickedServer = false;
   let probeController: AbortController | null = null;
-  let secondProbeTimer = 0;
+  let checked = false;
 
   const activeServer = (): ServerEntry => servers.find(s => s.id === selectedServerId) ?? servers[0];
 
@@ -101,7 +101,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     const currentTier = signalTier(current);
     serverBtn.querySelector('.snake-server-btn-code')!.textContent = current.code;
     serverBtn.querySelector('.snake-server-btn-name')!.textContent = current.label;
-    serverBtn.querySelector('.snake-server-btn-players')!.textContent = playerLabel(current);
+    serverBtn.querySelector('.snake-server-btn-players')!.textContent = checked && current.online !== null ? playerLabel(current) : 'Choose server';
     const pingSlot = serverBtn.querySelector('.snake-server-btn-ping')!;
     pingSlot.replaceChildren(
       createSignalBars(currentTier.bars, currentTier.cls),
@@ -146,7 +146,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
       const dotEl = document.createElement('i');
       dotEl.className = s.online === true ? 'online' : s.online === false ? 'off' : 'pending';
       dotEl.setAttribute('aria-hidden', 'true');
-      playersPill.append(dotEl, playerLabel(s));
+      playersPill.append(dotEl, s.online === null && !probeController ? 'Not checked' : playerLabel(s));
 
       const ms = document.createElement('span');
       ms.className = `snake-tile-ms ${tier.cls}`;
@@ -199,49 +199,37 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     if (best) selectedServerId = best.id;
   }
 
-  const probe = () => {
-    probeController?.abort();
-    clearTimeout(secondProbeTimer);
+  function cancel() {
+    if (!probeController) return;
+    probeController.abort();
+    probeController = null;
+    render();
+    serverRefresh.disabled = false;
+  }
+
+  async function probe() {
+    if (probeController) return;
+    checked = true;
     const controller = new AbortController();
     probeController = controller;
     serverRefresh.disabled = true;
-
-    const runPass = async (keepBestRtt: boolean) => {
-      await Promise.all(
-        servers.map(async server => {
-          const result = await measureServer(server, controller.signal);
-          if (controller.signal.aborted) return;
-          server.online = result.online;
-          if (result.online && result.latency !== null) {
-            server.latency = keepBestRtt && server.latency !== null
-              ? Math.min(server.latency, result.latency)
-              : result.latency;
-          } else if (!keepBestRtt || server.latency === null) {
-            server.latency = null;
-          }
-          if (result.players !== null || !keepBestRtt) server.players = result.players;
-          autoPickBestServer();
-          render();
-        }),
-      );
-    };
-
-    void runPass(false).then(() => {
-      if (controller.signal.aborted) return;
-      onServerChange(activeServer());
-      secondProbeTimer = window.setTimeout(() => {
-        if (controller.signal.aborted) return;
-        void runPass(true).finally(() => {
-          if (!controller.signal.aborted) serverRefresh.disabled = false;
-        });
-      }, 120);
-    });
-  };
+    render();
+    const results = await Promise.all(servers.map(server => measureServer(server, controller.signal)));
+    if (controller.signal.aborted) return;
+    servers.forEach((server, index) => Object.assign(server, results[index]));
+    const previous = selectedServerId;
+    autoPickBestServer();
+    probeController = null;
+    serverRefresh.disabled = false;
+    render();
+    if (previous !== selectedServerId) onServerChange(activeServer());
+  }
 
   serverBtn.onclick = () => {
     if (serverBtn.disabled) return;
     render();
     serverDialog.showModal();
+    if (!checked) void probe();
   };
   serverClose.onclick = () => serverDialog.close();
   serverRefresh.onclick = () => probe();
@@ -250,12 +238,11 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
   };
 
   render();
-  probe();
 
   return {
     activeServer,
     render,
-    probe,
+    cancel,
     setDisabled(disabled: boolean) {
       serverBtn.disabled = disabled;
     },
@@ -263,8 +250,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
       if (serverDialog.open) serverDialog.close();
     },
     destroy() {
-      probeController?.abort();
-      clearTimeout(secondProbeTimer);
+      cancel();
       if (serverDialog.open) serverDialog.close();
     },
   };

@@ -700,7 +700,7 @@ body:has(#snake-game[open]) { overflow: hidden; }
 .snake-look button:active { transform: translateY(3px); }
 
 .snake-guide { color: #d0d4ff; font-size: 12.5px; }
-.snake-guide summary { cursor: pointer; text-align: center; padding: 10px 0 0; font-weight: 700; color: #e2e6ff; }
+.snake-guide { padding-top: 12px; }
 .snake-power-grid {
   display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 10px;
 }
@@ -740,3 +740,36 @@ body:has(#snake-game[open]) { overflow: hidden; }
 }
 
 
+
+.snake-ready { grid-template-columns: minmax(0, 1fr); }
+.snake-options, .snake-links {
+  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
+  gap: 4px; margin-top: 12px;
+}
+.snake-options {
+  background: #0e1036; border: 1.5px solid #6159ad; border-radius: 15px; padding: 3px;
+}
+#snake-bots .snake-options { margin: 0; gap: 1px; }
+.snake-options button, .snake-links button {
+  min-height: 44px; padding: 0 2px; border-radius: 11px; color: #e2e6ff;
+  font: 700 15px var(--font-snake-ui); text-transform: capitalize; cursor: pointer;
+}
+#snake-bots button { font-size: clamp(12px, 3.6vw, 14px); }
+.snake-options button[aria-pressed=true] {
+  color: #191341; background: linear-gradient(#abffff, #54e6ff);
+  box-shadow: inset 0 -3px #1fb8e3, inset 0 2px #fff9;
+}
+.snake-links { gap: 10px; }
+.snake-links button {
+  font-size: 14px; background: #2b2366; border: 1.5px solid #7364ca; box-shadow: 0 3px #100b36;
+}
+.snake-links button[aria-expanded=true], .snake-links button:hover, .snake-options button[aria-pressed=false]:hover {
+  color: #86fcff; background: #34317a; border-color: #66faff;
+}
+.snake-ready button:focus-visible { outline: 3px solid #ffe64c; outline-offset: 2px; }
+
+#snake-loading:not([hidden]) {
+  position: absolute; inset: 0; display: grid; place-content: center;
+  color: #ffec54; font: 26px var(--font-snake-display); letter-spacing: .03em;
+  background: radial-gradient(#322470, #0d0d30); pointer-events: none;
+}

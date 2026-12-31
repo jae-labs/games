@@ -70,9 +70,10 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   // Server picker trigger displays live player count and latency.
   const serverBtn = page.locator('#snake-server-btn');
   await expect(serverBtn).toBeVisible();
+  await expect(serverBtn).toContainText('Choose server');
+  await serverBtn.click();
   await expect(serverBtn).toContainText('4 online');
   await expect(serverBtn).toContainText('ms');
-  await serverBtn.click();
   const serverDialog = page.locator('#snake-server-dialog');
   await expect(serverDialog).toBeVisible();
   await expect(serverDialog.locator('.snake-server-tile').first()).toContainText('4 online');
@@ -381,7 +382,7 @@ test('stores and displays score when leaving arena while alive (online and offli
   await expect(lastRun).toBeVisible();
   await expect(page.locator('#snake-last-run-title')).toHaveText('NEW HIGH SCORE!');
   await expect(page.locator('#snake-last-run-score')).toHaveText('2');
-  await expect(page.locator('#snake-last-run-badge')).toContainText('Saved');
+  await expect(page.locator('#snake-last-run-badge')).toContainText('Online');
   await expect(page.locator('#snake-last-run-rank')).toHaveText('Rank #2/3');
 
   // Also verify leaving an offline run stores local best and shows Offline · Local best badge.
@@ -420,4 +421,50 @@ test('opens Snakey from the games gallery and returns to the gallery', async ({ 
   await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
   await page.getByRole('button', { name: /All Games/i }).click();
   await expect(card).toBeVisible();
+});
+
+test('checks regions only on first open and explicit refresh', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  const requests = [];
+  page.on('request', req => { if (req.url().includes('/api/snake/')) requests.push(new URL(req.url()).pathname); });
+  await page.goto('/#snakey');
+  const open = page.locator('#snake-server-btn');
+  await expect(open).toBeVisible();
+  expect(requests).toEqual([]);
+  await open.click();
+  const refresh = page.locator('#snake-server-refresh');
+  await expect(refresh).toBeEnabled();
+  await page.locator('#snake-server-close').click();
+  await open.click();
+  await expect(refresh).toBeEnabled();
+  expect(requests).toEqual(['/api/snake/status']);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await page.locator('#snake-server-close').click();
+  await page.getByRole('button', { name: 'Ranking', exact: true }).click();
+  await expect(page.locator('#snake-lobby-ranking')).toContainText('Nova99');
+  expect(requests).toEqual(['/api/snake/status', '/api/snake/status', '/api/snake/leaderboard']);
+});
+
+test('starts offline at every difficulty without arena requests or sockets', async ({ page }) => {
+  const traffic = [];
+  page.on('request', req => { if (req.url().includes('/api/snake/')) traffic.push(req.url()); });
+  page.on('websocket', ws => { if (ws.url().includes('/ws/snake')) traffic.push(ws.url()); });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#snakey');
+  await page.locator('#snake-offline-mode').click();
+  await expect(page.locator('#snake-server-btn')).toBeHidden();
+  await page.getByRole('button', { name: 'Instructions' }).click();
+  await expect(page.locator('.snake-power-item')).toHaveCount(7);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'Ranking', exact: true }).click();
+  await expect(page.locator('#snake-lobby-ranking-note')).toContainText('Best on this device');
+  for (const level of ['easy', 'medium', 'hard', 'insane']) {
+    await page.locator(`[data-level="${level}"]`).click();
+    await page.locator('.snake-play').click();
+    await expect(page.locator('#snake-connection')).toContainText('Playing offline · ' + level);
+    await expect(page.locator('#snake-stats')).toContainText(/Rank \d+\/8/);
+    await page.locator('#snake-leave').click();
+  }
+  expect(traffic).toEqual([]);
 });

@@ -24,9 +24,8 @@ export interface LeaderboardControllerOptions {
 
 export interface LeaderboardController {
   refresh(): Promise<void>;
-  render(): void;
-  schedulePostDeathRefresh(score: number): void;
-  schedulePostLeaveRefresh(score: number, wasOnline: boolean): void;
+  showLocal(best: number): void;
+  showResults(): void;
   clearPendingRefresh(): void;
   destroy(): void;
 }
@@ -58,7 +57,7 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
   let entries: LeaderboardEntry[] = [];
   let unavailable = false;
   let controller: AbortController | null = null;
-  const retryTimers: number[] = [];
+  let resultTimer = 0;
 
   const render = () => {
     const server = opts.getServer();
@@ -71,7 +70,7 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
       opts.lobbyNote.textContent = `Top online scores for ${server.label}. Only online matches are saved.`;
     }
 
-    renderList(opts.endList, entries, 5, opts.getActiveNickname());
+    renderList(opts.endList, opts.getPlayMode() === 'offline' ? [] : entries, 5, opts.getActiveNickname());
     opts.endStatus.classList.remove('is-online', 'is-offline');
     if (opts.getPlayMode() === 'offline') {
       opts.endStatus.textContent = 'Offline · Not saved';
@@ -83,7 +82,7 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
       opts.endNote.textContent = 'Ranking could not be loaded right now.';
       opts.endNote.hidden = false;
     } else {
-      opts.endStatus.textContent = `${server.code} · Online · Saved`;
+      opts.endStatus.textContent = `${server.code} · Online`;
       opts.endStatus.classList.add('is-online');
       opts.endNote.textContent = entries.length === 0 ? `No online scores saved for ${server.label} yet — be the first!` : '';
       opts.endNote.hidden = entries.length > 0;
@@ -92,6 +91,9 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
 
   const refresh = async () => {
     controller?.abort();
+    opts.lobbyList.replaceChildren();
+    opts.lobbyNote.textContent = 'Loading ranking…';
+    entries = [];
     const nextController = new AbortController();
     controller = nextController;
     try {
@@ -125,40 +127,24 @@ export function createLeaderboardController(opts: LeaderboardControllerOptions):
   };
 
   const clearPendingRefresh = () => {
-    while (retryTimers.length > 0) {
-      clearTimeout(retryTimers.pop());
-    }
+    controller?.abort();
+    clearTimeout(resultTimer);
   };
 
   return {
     refresh,
-    render,
+    showLocal(best) {
+      opts.lobbyList.replaceChildren();
+      opts.lobbyNote.textContent = `Best on this device · ${best}. Switch to Online for server rankings.`;
+    },
     clearPendingRefresh,
-    schedulePostDeathRefresh(score: number) {
+    showResults() {
+      clearPendingRefresh();
       render();
-      clearPendingRefresh();
       if (opts.getPlayMode() === 'online') {
-        void refresh();
-        if (score > 0) {
-          retryTimers.push(window.setTimeout(() => {
-            void refresh();
-          }, 350));
-        }
+        resultTimer = window.setTimeout(() => { void refresh(); }, 350);
       }
     },
-    schedulePostLeaveRefresh(score: number, wasOnline: boolean) {
-      clearPendingRefresh();
-      void refresh();
-      if (wasOnline && score > 0) {
-        retryTimers.push(
-          window.setTimeout(() => { void refresh(); }, 350),
-          window.setTimeout(() => { void refresh(); }, 1100),
-        );
-      }
-    },
-    destroy() {
-      controller?.abort();
-      clearPendingRefresh();
-    },
+    destroy: clearPendingRefresh,
   };
 }

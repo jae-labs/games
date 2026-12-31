@@ -1,12 +1,15 @@
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { turnTowards, STEP, movement, POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
   vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
   shield: { name: 'Shield', colour: '#41eaff', icon: 'M0 -13 L11 -9 V-1 Q11 8 0 14 Q-11 8 -11 -1 V-9 Z M-5 0 L-1 4 L6 -4' },
   giant: { name: 'Giant', colour: '#ffe64c', icon: 'M-11 1 L0 -10 L11 1 M-11 11 L0 0 L11 11' },
+  turbo: { name: 'Turbo', colour: '#ff9254', icon: 'M3 -14 L-10 2 H-1 L-4 14 L11 -3 H2 Z' },
+  mini: { name: 'Mini', colour: '#79ff94', icon: 'M-11 -11 L-3 -3 M-11 -3 H-3 V-11 M11 11 L3 3 M11 3 H3 V11' },
+  slow: { name: 'Slow', colour: '#93aeff', icon: 'M-10 -10 L0 0 L10 -10 M-10 1 L0 11 L10 1' },
   magnet: { name: 'Super Magnet', colour: '#ff59a7', icon: 'M-11 -11 V2 A11 11 0 0 0 11 2 V-11 H4 V2 A4 4 0 0 1 -4 2 V-11 Z M-11 -4 H-4 M4 -4 H11' },
 };
 const tau = Math.PI * 2;
@@ -17,7 +20,7 @@ const ORB_SPRITE_RADIUS = 10;
 const ORB_SPRITE_SCALE = ORB_SPRITE_SIZE / (ORB_SPRITE_RADIUS * 2); // 3.2
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 
-export function createRenderer(canvas: HTMLCanvasElement) {
+export function createRenderer(canvas: HTMLCanvasElement, localAngle?: () => number | undefined) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
@@ -282,6 +285,19 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     });
     const me = players.find(p => p.id === playerId);
     if (!me) return;
+    // Lead the local head by one simulation step, then bridge at most
+    // one missed frame. Never feed projected positions back to the game.
+    const target = localAngle?.();
+    if (target !== undefined && me.alive && old.get(playerId)?.alive && me.powers) {
+      const lead = Math.min(2, Math.max(1, (now - received) / TICK_MS));
+      me.angle = turnTowards(me.angle, target);
+      const distance = STEP * movement(me) * lead;
+      const dx = Math.cos(me.angle) * distance, dy = Math.sin(me.angle) * distance;
+      for (let i = 0; i < Math.min(8, me.body.length); i++) {
+        me.body[i][0] += dx * (1 - i / 8);
+        me.body[i][1] += dy * (1 - i / 8);
+      }
+    }
     const [cx, cy] = me.body[0];
     const desired = me.alive && me.powers?.vision ? .69 : 1;
     zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
