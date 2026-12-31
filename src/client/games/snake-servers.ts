@@ -1,5 +1,6 @@
 import { ROOMS, ROOM_SIZE, type RoomId } from '../../shared/snake-rooms.ts';
 import { detectRegionFromHost, resolveRegionNodes } from '../../shared/regions.ts';
+import { HIGH_LATENCY_BLOCK_MS } from './snake-latency.ts';
 
 const PROBE_TIMEOUT_MS = 3500;
 
@@ -132,6 +133,7 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
       tile.className = 'snake-server-tile';
       if (s.id === selectedServerId) tile.classList.add('selected');
       if (s.online === false) tile.classList.add('offline');
+      if (s.latency !== null && s.latency >= HIGH_LATENCY_BLOCK_MS) tile.classList.add('too-slow');
       tile.setAttribute('aria-pressed', String(s.id === selectedServerId));
 
       const top = document.createElement('div');
@@ -231,12 +233,11 @@ export function createServerPicker(opts: ServerPickerOptions): ServerPicker {
     const results = await Promise.all(servers.map(server => measureServer(server, controller.signal)));
     if (controller.signal.aborted) return;
     servers.forEach((server, index) => Object.assign(server, results[index]));
-    const previous = selectedServerId;
     autoPickBestServer();
     probeController = null;
     serverRefresh.disabled = false;
     render();
-    if (previous !== selectedServerId) onServerChange(activeServer());
+    onServerChange(activeServer());
   }
 
   serverBtn.onclick = () => {
