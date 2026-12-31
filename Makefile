@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help ci lint test build
+.PHONY: help ci lint test build load-test
 
 help: ## Show available targets.
 	@awk 'BEGIN {FS = ":.*##[[:space:]]*"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -19,3 +19,6 @@ test: ## Run Node and Vitest test suites.
 
 build: ## Build application bundle.
 	npm run build
+
+load-test: ## Simulate full Snakey rooms locally for 60 seconds.
+	bun scripts/snake-load.ts

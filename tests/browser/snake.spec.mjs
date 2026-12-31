@@ -10,14 +10,14 @@ function installMockSnakeSocket(page) {
     class MockSocket {
       static OPEN = 1;
       readyState = 1;
-      constructor() { window.snakeSocket = this; queueMicrotask(() => this.onopen?.()); }
+      constructor(url) { window.snakeUrl = String(url); window.snakeSocket = this; queueMicrotask(() => this.onopen?.()); }
       send(message) {
         window.snakeInput = JSON.parse(message); window.snakeLastAction = window.snakeInput.type;
         if (window.snakeLastAction !== 'join') return;
         window.joinLook = window.snakeInput.look;
         window.joinName = window.snakeInput.name;
         queueMicrotask(() => {
-          this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice' }) });
+          this.onmessage?.({ data: JSON.stringify({ type: 'joined', id: 'alice', room: Number(new URL(window.snakeUrl).searchParams.get('room')) || 1 }) });
           this.onmessage?.({ data: JSON.stringify({ type: 'state', food: [[50,50]], pickups: [{ x: 0, y: -150, kind: 'magnet' }], drops: [[1, 0, 100, '#ff0099']], players: [
             { id: 'alice', name: 'Alice', look: window.joinLook, powers: { magnet: 90 }, colour: '#ff9952', angle: 0, body: [[0,0],[2872,0],[2864,0],[2856,0]], alive: true, score: 2 },
             { id: 'bob', name: 'Bob', look: 2, colour: '#ffcd62', angle: 0, body: [[50,100],[42,100],[34,100]], alive: true, score: 1 },
@@ -39,7 +39,7 @@ function installRoutes(context, baseURL) {
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ region: 'local', players: 4, bots: 7, capacity: 128, ts: Date.now() }),
+        body: JSON.stringify({ region: 'local', players: 4, bots: 7, capacity: 128, occupancy: [1, 0, 3, 0], ts: Date.now() }),
       });
     }
     if (pathname === '/api/snake/leaderboard') {
@@ -70,9 +70,10 @@ test('joins the arena, picks server/background, uses double-tap boost and nearby
   // Server picker trigger displays live player count and latency.
   const serverBtn = page.locator('#snake-server-btn');
   await expect(serverBtn).toBeVisible();
+  await expect(serverBtn).toContainText('Choose server');
+  await serverBtn.click();
   await expect(serverBtn).toContainText('4 online');
   await expect(serverBtn).toContainText('ms');
-  await serverBtn.click();
   const serverDialog = page.locator('#snake-server-dialog');
   await expect(serverDialog).toBeVisible();
   await expect(serverDialog.locator('.snake-server-tile').first()).toContainText('4 online');
@@ -381,7 +382,7 @@ test('stores and displays score when leaving arena while alive (online and offli
   await expect(lastRun).toBeVisible();
   await expect(page.locator('#snake-last-run-title')).toHaveText('NEW HIGH SCORE!');
   await expect(page.locator('#snake-last-run-score')).toHaveText('2');
-  await expect(page.locator('#snake-last-run-badge')).toContainText('Saved');
+  await expect(page.locator('#snake-last-run-badge')).toContainText('Online');
   await expect(page.locator('#snake-last-run-rank')).toHaveText('Rank #2/3');
 
   // Also verify leaving an offline run stores local best and shows Offline · Local best badge.
@@ -420,4 +421,74 @@ test('opens Snakey from the games gallery and returns to the gallery', async ({ 
   await expect(page.getByRole('heading', { name: 'Snakey' })).toBeVisible();
   await page.getByRole('button', { name: /All Games/i }).click();
   await expect(card).toBeVisible();
+});
+
+test('checks regions only on first open and explicit refresh', async ({ context, page, baseURL }) => {
+  await installRoutes(context, baseURL);
+  const requests = [];
+  page.on('request', req => { if (req.url().includes('/api/snake/')) requests.push(new URL(req.url()).pathname); });
+  await page.goto('/#snakey');
+  const open = page.locator('#snake-server-btn');
+  await expect(open).toBeVisible();
+  expect(requests).toEqual([]);
+  await open.click();
+  const refresh = page.locator('#snake-server-refresh');
+  await expect(refresh).toBeEnabled();
+  await page.locator('#snake-server-close').click();
+  await open.click();
+  await expect(refresh).toBeEnabled();
+  expect(requests).toEqual(['/api/snake/status']);
+  await refresh.click();
+  await expect(refresh).toBeEnabled();
+  await page.locator('#snake-server-close').click();
+  await page.getByRole('button', { name: 'Ranking', exact: true }).click();
+  await expect(page.locator('#snake-lobby-ranking')).toContainText('Nova99');
+  expect(requests).toEqual(['/api/snake/status', '/api/snake/status', '/api/snake/leaderboard']);
+});
+
+test('starts offline at every difficulty without arena requests or sockets', async ({ page }) => {
+  const traffic = [];
+  page.on('request', req => { if (req.url().includes('/api/snake/')) traffic.push(req.url()); });
+  page.on('websocket', ws => { if (ws.url().includes('/ws/snake')) traffic.push(ws.url()); });
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.goto('/#snakey');
+  await page.locator('#snake-offline-mode').click();
+  await expect(page.locator('#snake-server-btn')).toBeHidden();
+  await page.getByRole('button', { name: 'Instructions' }).click();
+  await expect(page.locator('.snake-power-item')).toHaveCount(7);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.getByRole('button', { name: 'Ranking', exact: true }).click();
+  await expect(page.locator('#snake-lobby-ranking-note')).toContainText('Best on this device');
+  for (const level of ['easy', 'medium', 'hard', 'insane']) {
+    await page.locator(`[data-level="${level}"]`).click();
+    await page.locator('.snake-play').click();
+    await expect(page.locator('#snake-connection')).toContainText('Playing offline · ' + level);
+    await expect(page.locator('#snake-stats')).toContainText(/Rank \d+\/8/);
+    await page.locator('#snake-leave').click();
+  }
+  expect(traffic).toEqual([]);
+});
+
+
+test('keeps an explicit room through lobby navigation and reconnect', async ({ page, context, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await installMockSnakeSocket(page);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/#snakey');
+  await page.locator('#snake-server-btn').click();
+  const room = page.getByRole('button', { name: 'Room 3', exact: true });
+  await room.click();
+  await expect(room).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.snake-server-tile').first()).toContainText('3/32 here');
+  await page.locator('.snake-server-tile').first().click();
+  await expect(page.locator('#snake-server-label')).toHaveText('Arena server · Room 3');
+  await page.locator('#snake-offline-mode').click();
+  await page.locator('#snake-online-mode').click();
+  await page.locator('.snake-play').click();
+  await expect(page.locator('#snake-connection')).toContainText('Room 3');
+  expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
+  await page.evaluate(() => window.snakeSocket.onclose?.());
+  await page.locator('#snake-retry').click();
+  await expect(page.locator('#snake-connection')).toContainText('Room 3');
+  expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
 });

@@ -1,6 +1,6 @@
 import { styleId, suits } from './snake-styles.ts';
 import {
-  POWERS,
+  POWERS, POWER_SECONDS, emptyTimers, STEP, movement, turnTowards,
   radius,
   orbColour,
   type Pickup,
@@ -20,7 +20,13 @@ import {
   type Snake,
 } from './snake.ts';
 
-const STEP = 8;
+export const BOT_LEVELS = {
+  easy: { delay: 10, focus: .15, lookAhead: 90 },
+  medium: { delay: 5, focus: .35, lookAhead: 130 },
+  hard: { delay: 2, focus: .75, lookAhead: 160 },
+  insane: { delay: 0, focus: .98, lookAhead: 190 },
+};
+export type BotLevel = keyof typeof BOT_LEVELS;
 const FOOD_COUNT = 460;
 const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
@@ -34,7 +40,7 @@ type Drop = Point & { id: number; colour: string; remaining: number };
 
 type Player = {
   powers: Timers; look: number; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
-  angle: number; target: number; boosting: boolean; boostTicks: number; length: number; spawning: number;
+  angle: number; target: number; boostHeld: boolean; boosting: boolean; boostTicks: number; length: number; spawning: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
   delta(a.x - b.x) ** 2 + delta(a.y - b.y) ** 2 <= radius ** 2;
@@ -50,11 +56,17 @@ export class SnakeGame {
   private movingFood: (Omit<Drop, 'remaining'> & { from: Position })[] = [];
   pickups: Pickup[] = [];
 
+  private pickupClock = 0;
+  private pickupTarget = 0;
+
   private replenishPowers() {
+    if (this.pickups.length >= this.pickupTarget) return;
     // Limit pickups per sector so every part of the arena has a chance.
     const sector = SIZE / 6;
     const occupied = new Set(this.pickups.map(p => Math.floor(p.y / sector) * 6 + Math.floor(p.x / sector)));
-    for (let i = 0; i < 36; i++) {
+    const offset = Math.floor(this.random() * 36);
+    for (let n = 0; n < 36 && this.pickups.length < this.pickupTarget; n++) {
+      const i = (offset + n * 13) % 36;
       if (occupied.has(i)) continue;
       const x = Math.round((i % 6 + .15 + this.random() * .7) * sector);
       const y = Math.round((Math.floor(i / 6) + .15 + this.random() * .7) * sector);
@@ -62,7 +74,9 @@ export class SnakeGame {
       this.pickups.push({ x, y, kind: POWERS[Math.floor(this.random() * POWERS.length)] });
     }
   }
-  constructor(private random: () => number = Math.random, private spawnGraceTicks = SPAWN_GRACE_TICKS) {
+  constructor(private random: () => number = Math.random, private spawnGraceTicks = SPAWN_GRACE_TICKS,
+    private difficulty: BotLevel = 'medium') {
+    this.pickupTarget = 18 + Math.floor(this.random() * 19);
     this.refill();
     this.replenishPowers();
   }
@@ -83,33 +97,36 @@ export class SnakeGame {
     let best: { x: number; y: number; score: number } | undefined;
     let chosen: { x: number; y: number } | undefined;
 
-    for (let i = 0; i < 900; i++) {
+    // Index a trail once per spawn. Points outside this vertical band cannot
+    // violate a safe lane, even where the arena wraps at the top and bottom.
+    const rows: Point[][] = Array.from({ length: GRID_DIM }, () => []);
+    for (const p of live) {
+      for (const point of p.body) rows[Math.floor(wrap(point.y) / SPATIAL_CELL)].push(point);
+    }
+    const reach = Math.ceil(SAFE_SPAWN_RADIUS / SPATIAL_CELL);
+    candidates: for (let i = 0; i < 900; i++) {
+      // In crowded arenas keep the best clear lane after a bounded sample.
+      if (i >= 48 && best) break;
       const index = (start + i * 137) % 900;
       const x = index % 30 * 96, y = Math.floor(index / 30) * 96;
-      // Clear the entire starting trail plus immediate forward travel.
-      const inTightLane = (point: Point) => Math.abs(delta(point.y - y)) < 60 && Math.abs(delta(point.x - x)) < 220;
-      if (live.some(p => p.body.some(inTightLane))) continue;
-      if (live.length === 0) {
-        chosen = { x, y };
-        break;
-      }
-
-      const probes: Point[] = [{ x, y }, { x: wrap(x - 68), y }, { x: wrap(x - 136), y }];
-      let minBodyDistSq = Infinity;
+      let minBodyDistSq = minBodySq;
       let minHeadDistSq = Infinity;
       let hasWideLaneThreat = false;
+      for (const p of live) minHeadDistSq = Math.min(minHeadDistSq, distSq(p.body[0], { x, y }));
 
-      for (const p of live) {
-        const hd = distSq(p.body[0], probes[0]);
-        if (hd < minHeadDistSq) minHeadDistSq = hd;
-        for (const part of p.body) {
+      const row = y / SPATIAL_CELL;
+      for (let offset = -reach; offset <= reach; offset++) {
+        for (const part of rows[(row + offset + GRID_DIM) % GRID_DIM]) {
+          const dy = Math.abs(delta(part.y - y));
+          if (dy > SAFE_SPAWN_RADIUS) continue;
           const dx = delta(part.x - x);
-          const dy = delta(part.y - y);
-          if (Math.abs(dy) < 110 && dx > -260 && dx < 360) hasWideLaneThreat = true;
-          for (const probe of probes) {
-            const d = distSq(part, probe);
-            if (d < minBodyDistSq) minBodyDistSq = d;
-          }
+          if (dy < 60 && Math.abs(dx) < 220) continue candidates;
+          if (dy < 110 && dx > -260 && dx < 360) hasWideLaneThreat = true;
+          // Three probes cover the initial head, midpoint and tail.
+          if (dx > SAFE_SPAWN_RADIUS || dx < -SAFE_SPAWN_RADIUS - 136) continue;
+          const nearest = Math.min(Math.abs(dx), Math.abs(dx + 68), Math.abs(dx + 136));
+          minBodyDistSq = Math.min(minBodyDistSq, nearest * nearest + dy * dy);
+          if (best && minBodyDistSq < minBodySq && minBodyDistSq <= best.score) continue candidates;
         }
       }
 
@@ -127,7 +144,7 @@ export class SnakeGame {
     const { x, y } = spot;
     const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
     this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
-    return { body, steps: 0, powers: { vision: 0, shield: 0, giant: 0, magnet: 0 }, angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
+    return { body, steps: 0, powers: emptyTimers(), angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boostHeld: false, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
   }
 
   join(id: string, name: string, bot = false, appearance?: unknown): boolean {
@@ -150,12 +167,11 @@ export class SnakeGame {
     const look = styleId(previous.look);
     const colour = previous.colour || suits[look].colour;
     const angle = typeof previous.angle === 'number' && Number.isFinite(previous.angle) ? previous.angle : 0;
-    const powers: Timers = {
-      vision: Number.isFinite(previous.powers?.vision) && previous.powers.vision > 0 ? previous.powers.vision : 0,
-      shield: Number.isFinite(previous.powers?.shield) && previous.powers.shield > 0 ? previous.powers.shield : 0,
-      giant: Number.isFinite(previous.powers?.giant) && previous.powers.giant > 0 ? previous.powers.giant : 0,
-      magnet: Number.isFinite(previous.powers?.magnet) && previous.powers.magnet > 0 ? previous.powers.magnet : 0,
-    };
+    const powers = emptyTimers();
+    for (const kind of POWERS) {
+      const ticks = previous.powers?.[kind];
+      if (Number.isFinite(ticks) && ticks > 0) powers[kind] = ticks;
+    }
     const score = Number.isFinite(previous.score) && previous.score > 0 ? Math.floor(previous.score) : 0;
     const length = Number.isFinite(previous.length)
       ? Math.min(MAX_BODY_LENGTH, Math.max(START_LENGTH, Math.floor(previous.length)))
@@ -180,7 +196,7 @@ export class SnakeGame {
       length,
       alive: true,
       score,
-      boosting: false,
+      boostHeld: false, boosting: false,
       boostTicks: 0,
       spawning: 0,
     });
@@ -216,7 +232,8 @@ export class SnakeGame {
   private steerBot(p: Player, live: Player[]) {
     // Give each rival a reaction delay between steering decisions.
     if (p.cooldown > 0) { p.cooldown--; return; }
-    p.cooldown = 5 + Math.floor(this.random() * 5);
+    const { delay, focus, lookAhead } = BOT_LEVELS[this.difficulty];
+    p.cooldown = delay + Math.floor(this.random() * Math.min(5, delay + 1));
     const head = p.body[0];
     const dx = Math.cos(p.angle), dy = Math.sin(p.angle);
     let best = Infinity, target = p.angle;
@@ -228,8 +245,8 @@ export class SnakeGame {
       if (cost < best) { best = cost; target = Math.atan2(y, x); }
     }
     // Wander between feeding runs so bots leave nearby orbs for players.
-    if (this.random() > .35) target = p.angle + (this.random() - .5) * 1.8;
-    let danger = 130;
+    if (this.random() > focus) target = p.angle + (this.random() - .5) * 1.8;
+    let danger = lookAhead;
     for (const other of live) {
       if (other === p) continue;
       for (const part of other.body) {
@@ -241,14 +258,14 @@ export class SnakeGame {
         target = p.angle + (side < 0 ? 1.3 : -1.3);
       }
     }
-    this.turn(p.id, target, danger === 130 && p.length > 32 && best > 60 && Math.cos(target - p.angle) > .95);
+    this.turn(p.id, target, danger === lookAhead && p.length > 32 && best > 60 && Math.cos(target - p.angle) > .95);
   }
 
   turn(id: string, angle: unknown, boost: unknown) {
     const p = this.players.get(id);
     if (!p?.alive || typeof angle !== 'number' || !Number.isFinite(angle) || typeof boost !== 'boolean') return;
     p.target = angle;
-    p.boosting = boost && p.length > MIN_LENGTH;
+    p.boostHeld = boost;
   }
 
   respawn(id: string): boolean {
@@ -297,10 +314,22 @@ export class SnakeGame {
     this.pickups = this.pickups.filter(item => {
       const player = survivors.find(p => near(item, p.body[0], radius(p) + 22));
       if (!player) return true;
-      player.powers[item.kind] = (item.kind === 'shield' ? 6000 : 10000) / TICK_MS;
+      const { powers } = player;
+      if (item.kind === 'mini') powers.giant = 0;
+      if (item.kind === 'giant') powers.mini = 0;
+      if (item.kind === 'turbo' || item.kind === 'slow') {
+        powers[item.kind === 'slow' ? 'turbo' : 'slow'] = 0;
+        player.boosting = false;
+      }
+      powers[item.kind] = POWER_SECONDS[item.kind] * 1000 / TICK_MS;
       return false;
     });
-    this.replenishPowers();
+    // Let collected sectors stay empty between waves.
+    if (++this.pickupClock >= 2000 / TICK_MS) {
+      this.pickupClock = 0;
+      this.pickupTarget = 18 + Math.floor(this.random() * 19);
+      this.replenishPowers();
+    }
     this.drops = this.drops.filter(drop => {
       if (--drop.remaining <= 0) return false;
       const target = this.nearest(drop, survivors, MAGNET_RADIUS);
@@ -330,15 +359,17 @@ export class SnakeGame {
     for (const p of live) if (p.bot) this.steerBot(p, live);
     for (const p of live) {
       if (p.spawning > 0) p.spawning--;
-      for (const kind of POWERS) if (p.powers[kind]) p.powers[kind]--;
-      const diff = p.target - p.angle;
-      p.angle += Math.max(-0.3, Math.min(0.3, Math.atan2(Math.sin(diff), Math.cos(diff))));
+      p.angle = turnTowards(p.angle, p.target);
       const visibleLength = p.body.length;
-      p.steps = p.boosting ? 2 : 1;
+      p.boosting = p.boostHeld && !p.powers.turbo && !p.powers.slow && p.length > MIN_LENGTH;
+      const speed = movement(p);
+      p.steps = Math.ceil(speed);
+      const stride = STEP * speed / p.steps;
       for (let i = 0; i < p.steps; i++) {
         const head = p.body[0];
-        p.body.unshift({ x: wrap(head.x + STEP * Math.cos(p.angle)), y: wrap(head.y + STEP * Math.sin(p.angle)) });
+        p.body.unshift({ x: wrap(head.x + stride * Math.cos(p.angle)), y: wrap(head.y + stride * Math.sin(p.angle)) });
       }
+      for (const kind of POWERS) if (p.powers[kind]) p.powers[kind]--;
       if (p.boosting && ++p.boostTicks >= 3) {
         p.boostTicks = 0;
         const cost = Math.ceil(p.length / 120);
@@ -401,8 +432,8 @@ export class SnakeGame {
       if (p.alive) continue;
       if (p.bot) p.cooldown = 50;
       // Cap death drops by earned score so suicide-feeding can never multiply points.
-      const earnedDrops = Math.max(1, Math.floor(p.score / DROP_VALUE));
-      const count = p.score === 0 ? 1 : Math.min(MAX_DROPS, Math.ceil(p.body.length / 4), earnedDrops);
+      const earnedDrops = Math.floor(p.score / DROP_VALUE);
+      const count = Math.min(MAX_DROPS, Math.ceil(p.body.length / 4), earnedDrops);
       for (let i = 0; i < count; i++) {
         const part = p.body[Math.round(i * (p.body.length - 1) / Math.max(1, count - 1))];
         this.drops.push({ ...part, id: ++this.nextDrop, colour: p.colour, remaining: DROP_TICKS });
@@ -426,14 +457,16 @@ export class SnakeGame {
     return { ...moving, food };
   }
 
-  snapshot(incremental = false): GameState {
+  snapshot(incremental = false, trailThreshold = 64): GameState {
     // Older open tabs iterate this field until they refresh.
     return { type: 'state', obstacles: [], food: this.food.map(pack),
       pickups: this.pickups,
       movingFood: this.movingFood.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour, ...d.from]),
       drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
       players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length, spawning }) => {
-        const partial = incremental && alive && steps > 0 && body.length > 64;
+        // A respawn has no prior trail that observers can extend.
+        const firstStep = spawning > 0 && spawning === this.spawnGraceTicks - 1;
+        const partial = incremental && !firstStep && alive && steps > 0 && body.length > trailThreshold;
         return { id, bot, name, colour, powers, alive, score, angle, boosting, look, length,
           spawning: spawning > 0 ? spawning : undefined,
           trailLength: partial ? body.length : undefined,

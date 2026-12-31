@@ -1,23 +1,26 @@
+import { drawRadar } from './snake-radar.ts';
+import { projectArena } from './snake-projection.ts';
 import { face, segment } from './snake-art.ts';
 import { suits, styleId } from '../../shared/snake-styles.ts';
-import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, TICK_MS, delta, type GameState, type Position } from '../../shared/snake.ts';
+import { POWERS, type Snake, radius, orbColour, orbColours, type Power, SIZE, RADIUS, START_LENGTH, delta, type GameState, type Position } from '../../shared/snake.ts';
 import { DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
 
 export const effects = {
   vision: { name: 'Wide View', colour: '#b997ff', icon: 'M-14 0 Q0 -19 14 0 Q0 19 -14 0 Z M4 0 A4 4 0 1 1 -4 0 A4 4 0 1 1 4 0' },
   shield: { name: 'Shield', colour: '#41eaff', icon: 'M0 -13 L11 -9 V-1 Q11 8 0 14 Q-11 8 -11 -1 V-9 Z M-5 0 L-1 4 L6 -4' },
   giant: { name: 'Giant', colour: '#ffe64c', icon: 'M-11 1 L0 -10 L11 1 M-11 11 L0 0 L11 11' },
+  turbo: { name: 'Turbo', colour: '#ff9254', icon: 'M3 -14 L-10 2 H-1 L-4 14 L11 -3 H2 Z' },
+  mini: { name: 'Mini', colour: '#79ff94', icon: 'M-11 -11 L-3 -3 M-11 -3 H-3 V-11 M11 11 L3 3 M11 3 H3 V11' },
+  slow: { name: 'Slow', colour: '#93aeff', icon: 'M-10 -10 L0 0 L10 -10 M-10 1 L0 11 L10 1' },
   magnet: { name: 'Super Magnet', colour: '#ff59a7', icon: 'M-11 -11 V2 A11 11 0 0 0 11 2 V-11 H4 V2 A4 4 0 0 1 -4 2 V-11 Z M-11 -4 H-4 M4 -4 H11' },
 };
 const tau = Math.PI * 2;
-const RADAR_RANGE = 960;
-const CLOSE_THREAT_RANGE = 380;
 const ORB_SPRITE_SIZE = 64;
 const ORB_SPRITE_RADIUS = 10;
 const ORB_SPRITE_SCALE = ORB_SPRITE_SIZE / (ORB_SPRITE_RADIUS * 2); // 3.2
 type Explosion = { x: number; y: number; colour: string; accent: string; start: number; scale: number; nodes: Position[] };
 
-export function createRenderer(canvas: HTMLCanvasElement) {
+export function createRenderer(canvas: HTMLCanvasElement, localAngle?: () => number | undefined) {
   const ctx = canvas.getContext('2d')!;
   const reducedMotion = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const patternCache = new Map<BackgroundId, CanvasPattern>();
@@ -267,21 +270,9 @@ export function createRenderer(canvas: HTMLCanvasElement) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
-    const t = Math.min(1, Math.max(0, (now - received) / TICK_MS));
-    const old = new Map(previous?.players.map(p => [p.id, p]));
-    const players = state.players.map(p => {
-      const before = old.get(p.id);
-      if (!before?.alive || !p.alive) return p;
-      // Interpolate on the shortest arc, including turns across the ±π seam.
-      const turn = p.angle - before.angle;
-      const angle = before.angle + Math.atan2(Math.sin(turn), Math.cos(turn)) * t;
-      return { ...p, angle, body: p.body.map(([x, y], i): Position => {
-        const [a, b] = before.body[Math.min(i, before.body.length - 1)];
-        return [a + delta(x - a) * t, b + delta(y - b) * t];
-      }) };
-    });
-    const me = players.find(p => p.id === playerId);
-    if (!me) return;
+    const projection = projectArena(state, previous, playerId, now - received, localAngle?.());
+    if (!projection) return;
+    const { players, old, me, t } = projection;
     const [cx, cy] = me.body[0];
     const desired = me.alive && me.powers?.vision ? .69 : 1;
     zoom += (desired - zoom) * (1 - Math.exp(-Math.max(0, now - lastPaint) / 190));
@@ -482,131 +473,7 @@ export function createRenderer(canvas: HTMLCanvasElement) {
     }
     ctx.globalAlpha = 1;
 
-    const size = Math.max(106, Math.min(144, Math.min(w, h) * 0.28));
-    const r = size / 2;
-    const ratio = (r - 6) / RADAR_RANGE;
-    const pulse = 0.5 + 0.5 * Math.sin(now / 180);
-    let leader: Snake | undefined;
-    for (const p of players) {
-      if (p.alive && (!leader || p.score > leader.score)) leader = p;
-    }
-
-    ctx.setTransform(dpr, 0, 0, dpr, 16 * dpr, (h - size - 20) * dpr);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(r, r, r, 0, tau);
-    ctx.fillStyle = '#030816b8';
-    ctx.fill();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = '#79d8ffbb';
-    ctx.stroke();
-
-    // Inner range rings and subtle crosshair centered on the player.
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#79d8ff2c';
-    ctx.beginPath();
-    ctx.arc(r, r, r * 0.38, 0, tau);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(r, r, r * 0.7, 0, tau);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(r - r * 0.9, r);
-    ctx.lineTo(r + r * 0.9, r);
-    ctx.moveTo(r, r - r * 0.9);
-    ctx.lineTo(r, r + r * 0.9);
-    ctx.stroke();
-
-    const distant: { angle: number; colour: string }[] = [];
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(r, r, r - 2, 0, tau);
-    ctx.clip();
-    ctx.translate(r, r);
-
-    for (const p of players) {
-      if (!p.alive || p === me) continue;
-      const dx = delta(p.body[0][0] - cx);
-      const dy = delta(p.body[0][1] - cy);
-      const dist = Math.hypot(dx, dy);
-      if (dist > RADAR_RANGE) {
-        distant.push({ angle: Math.atan2(dy, dx), colour: p.colour });
-        continue;
-      }
-
-      // Draw nearby opponent trail segments, splitting cleanly across wrap jumps.
-      ctx.beginPath();
-      let prevX = Infinity;
-      let prevY = Infinity;
-      for (let i = 0; i < p.body.length; i++) {
-        const bx = delta(p.body[i][0] - cx);
-        const by = delta(p.body[i][1] - cy);
-        if (Math.hypot(bx, by) > RADAR_RANGE + 140) {
-          prevX = Infinity;
-          continue;
-        }
-        const sx = bx * ratio;
-        const sy = by * ratio;
-        if (prevX === Infinity || Math.abs(bx - prevX) > SIZE / 2 || Math.abs(by - prevY) > SIZE / 2) {
-          ctx.moveTo(sx, sy);
-        } else {
-          ctx.lineTo(sx, sy);
-        }
-        prevX = bx;
-        prevY = by;
-      }
-      ctx.strokeStyle = p.colour + '66';
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.stroke();
-
-      const hx = dx * ratio;
-      const hy = dy * ratio;
-      if (dist < CLOSE_THREAT_RANGE) {
-        dot(hx, hy, 5.5 + 2.5 * pulse, p.colour + '55');
-      }
-      if (p === leader) {
-        ctx.beginPath();
-        ctx.arc(hx, hy, (p.bot ? 3 : 3.8) + 2.2, 0, tau);
-        ctx.strokeStyle = '#ffea54';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
-      const headRadius = p.bot ? 3 : 3.8;
-      dot(hx, hy, headRadius + 0.9, '#020614cc');
-      dot(hx, hy, headRadius, p.colour);
-      ctx.strokeStyle = p.colour;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(hx, hy);
-      ctx.lineTo(hx + Math.cos(p.angle) * (headRadius + 3.2), hy + Math.sin(p.angle) * (headRadius + 3.2));
-      ctx.stroke();
-    }
-
-    // Player center marker with directional chevron.
-    dot(0, 0, 5.5, '#020614dd');
-    dot(0, 0, 4, '#ffffff');
-    ctx.save();
-    ctx.rotate(me.angle);
-    ctx.fillStyle = '#00f6ff';
-    ctx.beginPath();
-    ctx.moveTo(9, 0);
-    ctx.lineTo(3, -3.4);
-    ctx.lineTo(4.6, 0);
-    ctx.lineTo(3, 3.4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-    ctx.restore();
-
-    // Distant opponent directional blips along the outer radar rim.
-    for (const blip of distant) {
-      const bx = r + Math.cos(blip.angle) * (r - 3.5);
-      const by = r + Math.sin(blip.angle) * (r - 3.5);
-      dot(bx, by, 2.2, blip.colour + 'cc');
-    }
-    ctx.restore();
+    drawRadar(ctx, players, me, w, h, dpr, now, dot);
   }
 
   return {

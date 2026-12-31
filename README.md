@@ -44,11 +44,30 @@ src/server.ts              Bun entrypoint
 src/server/                HTTP routes and multiplayer server
 src/shared/                shared game logic and regional configuration
 tests/                     unit, integration and browser tests
+scripts/                   regional checks, bundle reporting and arena simulation
 public/                    static assets
 module.ts                  Prisma Composer root module
 service.ts                 Prisma Compute service definition
 prisma.config.ts           Prisma CLI and regional configuration
 ```
+
+## Snakey sessions
+
+- **Offline** runs the shared simulation in the browser with seven bots. Easy, Medium, Hard and Insane change reaction delay, food targeting and hazard detection. The page must already be loaded. The local best stays on the device.
+- **Online** connects to the selected region. Opening the server picker measures each region once per lobby session. Refresh repeats the check. The displayed time includes HTTP connection setup and any server startup delay.
+- **Controls** use drag, mouse, arrows or WASD. Double-tap and hold, click or hold Space to boost. Turbo moves three steps per tick for four seconds. Slow moves five pixels per tick for five seconds. Both override paid boost. Mini reduces collision radius for eight seconds and cancels Giant.
+
+The server owns movement, pickups, collisions, respawns and scores. A player can only join, steer, request boost, respawn or leave. Active nicknames are unique per process, ignoring case. The name becomes available on disconnect. Anonymous leaderboard entries do not prove ownership, and a valid stream of controls can still be automated.
+
+Each online session uses one WebSocket. A join with `compact: true` requests a full state followed by changes to trails, food and pickups at 20 Hz. A full state follows every 40 ticks and on subscription. Older clients retain their original frame format. A dead player receives the final state, then stops receiving frames until respawn. The simulation stops when the last human leaves.
+
+### Rooms and capacity
+
+Each server hosts up to four independent rooms with 32 human slots each. Auto joins the busiest available room. Friends should choose the same region and room number. Reconnect requests the same room but starts a fresh online run. Each room has its own collision state, seven bots, broadcast topics and snapshot history. Empty rooms release their state.
+
+The default single process owns rooms 1 through 4. To shard one region across processes, set `SNAKE_ROOM_IDS` to disjoint comma-separated lists, such as `1,2` and `3,4`. Route WebSocket upgrades for `/ws/snake?room=N` to the sole owner of N. Direct requests without a room to any owner with capacity. An explicit request sent to the wrong owner returns HTTP 409. Keep room ownership stable for the lifetime of each match. The service reports local occupancy. A regional router must aggregate occupancy and provide shared storage if the region needs one leaderboard. There is no live migration of an in-memory match.
+
+Run `make load-test` with Bun for a local 60-second simulation, or `bun scripts/snake-load.ts 90` for 90 seconds. It fills every room, steers players, respawns them immediately and counts serialized payloads. It reports the distribution of tick times against the 50 ms budget. This excludes network transport, browser rendering, database writes and real client backpressure. Test those separately before increasing the 128-connection ceiling.
 
 ## Regional configuration
 

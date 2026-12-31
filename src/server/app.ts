@@ -8,7 +8,7 @@ export interface StaticAssetResult {
 }
 export interface AppOptions {
   serveStatic?: (pathname: string, method: string) => Promise<StaticAssetResult | null>;
-  getSnakeStatus?: () => { players: number; bots: number; capacity: number };
+  getSnakeStatus?: () => { players: number; bots: number; capacity: number; occupancy?: (number | null)[] };
   getSnakeLeaderboard?: (limit: number) => Promise<SnakeLeaderboardEntry[]>;
   now?: () => number;
 }

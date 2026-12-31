@@ -11,6 +11,7 @@ export interface SnakeInputOptions {
   isGameOverVisible: () => boolean;
   onExit: () => void;
   onRespawn: () => void;
+  onIntent: () => void;
   onUserGesture: () => void;
 }
 
@@ -51,6 +52,7 @@ export function createSnakeInput(opts: SnakeInputOptions): SnakeInput {
   const syncBoost = () => {
     boosting = keyBoosting || mouseBoosting || doubleTapBoostId !== null || secondaryPointers.size > 0;
     stick.classList.toggle('boosting', boosting);
+    opts.onIntent();
   };
 
   const applyHeldDirection = () => {
@@ -64,6 +66,7 @@ export function createSnakeInput(opts: SnakeInputOptions): SnakeInput {
     }
     if (dx !== 0 || dy !== 0) {
       angle = Math.atan2(dy, dx);
+      opts.onIntent();
     }
   };
 
@@ -171,6 +174,7 @@ export function createSnakeInput(opts: SnakeInputOptions): SnakeInput {
     const distance = Math.hypot(x, y);
     if (distance < 4) return;
     angle = Math.atan2(y, x);
+    opts.onIntent();
     const scale = Math.min(1, 34 / distance);
     knob.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
   };
