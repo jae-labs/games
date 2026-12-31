@@ -37,7 +37,7 @@ export function segment(ctx: CanvasRenderingContext2D, suit: Suit, wave: number,
 }
 
 // In face space the snout points down and the hat sits over the neck.
-export function face(ctx: CanvasRenderingContext2D, suit: Suit, now: number, shield: boolean) {
+export function face(ctx: CanvasRenderingContext2D, suit: Suit, now: number, shield: boolean, gaze = 0) {
   const { gear, accent: a } = suit;
   const c = shield ? '#b9dbf8' : suit.colour;
   function paint(d: string, fill: string, edge = ink) {
@@ -117,9 +117,11 @@ export function face(ctx: CanvasRenderingContext2D, suit: Suit, now: number, shi
   const blink = Math.max(.1, Math.min(1, Math.abs(now % 3600 - 3300) / 85));
   ctx.save();
   ctx.scale(1,blink);
+  const px = -Math.sin(gaze) * 1.6;
+  const py = Math.cos(gaze) * 1.1;
   for (const x of [-5.5,5.5]) {
     dot(x,0,5.3,ink); dot(x,0,4.6,white);
-    dot(x*.92,1,3.2,ink); dot(x*.92-1,.1,1.3,white);
+    dot(x*.92+px,py,3.2,ink); dot(x*.92+px-.9,py-.9,1.3,white);
   }
   ctx.restore();
   for (const x of [-9,9]) dot(x,6,1.7,'#ff7388');

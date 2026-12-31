@@ -1,4 +1,3 @@
-import { LocalPrediction } from '../src/client/games/snake-prediction.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArenaDirectory, ownedRooms } from '../src/server/games/snake-rooms.ts';
 import { SocketBudget } from '../src/server/games/snake-guard.ts';
@@ -7,7 +6,7 @@ import { createIntentSender } from '../src/client/games/snake-intent.ts';
 import { projectArena } from '../src/client/games/snake-projection.ts';
 import { SnakeGame } from '../src/shared/snake-engine.ts';
 import { restoreFrame, ArenaFrames } from '../src/shared/snake-frames.ts';
-import { STEP, TICK_MS, SIZE } from '../src/shared/snake.ts';
+import { TICK_MS, SIZE, wrap } from '../src/shared/snake.ts';
 
 describe('room routing', () => {
   it('routes explicit selections and rejects ambiguous or unsupported destinations', () => {
@@ -112,7 +111,7 @@ describe('steering', () => {
     expect(p.boosting).toBe(true);
   });
 
-  it('bounds prediction, interpolates across the seam and leaves snapshots intact', () => {
+  it('clamps interpolation at the latest snapshot, interpolates across the seam and leaves snapshots intact', () => {
     const game = new SnakeGame(() => .5);
     game.join('a', 'Alice');
     const before = game.snapshot();
@@ -121,10 +120,8 @@ describe('steering', () => {
     next.players[0].body[0][0] = 4;
     const mid = projectArena(next, before, 'a', TICK_MS / 2)!;
     expect(mid.me.body[0][0]).toBe(SIZE);
-    const prediction = new LocalPrediction();
-    prediction.observe(next.players[0], 0);
-    const late = projectArena(next, before, 'a', 500, prediction.sample(500))!;
-    expect(late.me.body[0][0]).toBe(4 + 2 * STEP);
+    const late = projectArena(next, before, 'a', 500)!;
+    expect(wrap(late.me.body[0][0])).toBe(4);
     expect(next.players[0].body[0][0]).toBe(4);
   });
 });

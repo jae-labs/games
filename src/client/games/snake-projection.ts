@@ -1,13 +1,13 @@
-import { delta, TICK_MS, type GameState, type Position, type Snake } from '../../shared/snake.ts';
+import { delta, TICK_MS, type GameState, type Position } from '../../shared/snake.ts';
 
-const MAX_SNAPSHOTS = 20;
+const MAX_SNAPSHOTS = 24;
 const MIN_INTERP_MS = 100;
-const MAX_INTERP_MS = 250;
+const MAX_INTERP_MS = 280;
 const DEFAULT_INTERP_MS = 120;
 const MAX_DT_MS = 100;
-const SNAP_EXCESS_MS = 350;
-const MIN_RATE = 0.85;
-const MAX_RATE = 1.2;
+const SNAP_EXCESS_MS = 400;
+const MIN_RATE = 0.88;
+const MAX_RATE = 1.15;
 
 export type BufferedSample = {
   state: GameState;
@@ -17,7 +17,7 @@ export type BufferedSample = {
 };
 
 // Tracks incoming WebSocket snapshots on the server's fixed 50 ms tick clock
-// instead of arrival timestamps, eliminating slow-mo/burst teleports on TCP jitter.
+// instead of arrival timestamps, keeping all snakes and items on one smooth timeline.
 export class SnapshotBuffer {
   private entries: { serverTime: number; state: GameState }[] = [];
   private seq = 0;
@@ -114,12 +114,11 @@ export class SnapshotBuffer {
 
 export function projectArena(
   state: GameState, previous: GameState | undefined, playerId: string,
-  elapsed: number, predicted?: Snake, span = TICK_MS,
+  elapsed: number, span = TICK_MS,
 ) {
   const t = Math.min(1, Math.max(0, elapsed / span));
   const old = new Map(previous?.players.map(p => [p.id, p]));
   const players = state.players.map(p => {
-    if (p.id === playerId && p.alive && predicted?.id === p.id && (p.inputAck !== undefined || old.get(p.id)?.alive)) return predicted;
     const before = old.get(p.id);
     if (!before?.alive || !p.alive) return p;
     // Interpolate on the shortest arc, including turns across the ±π seam.

@@ -1,4 +1,3 @@
-import { LocalPrediction } from './snake-prediction.ts';
 import { arenaUrl, isRoom, ROOMS, type RoomId } from '../../shared/snake-rooms.ts';
 import { createIntentSender } from './snake-intent.ts';
 import { restoreFrame } from '../../shared/snake-frames.ts';
@@ -295,40 +294,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
   const muteBtn = output.querySelector<HTMLButtonElement>('#snake-mute')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
-  const prediction = new LocalPrediction();
   const render = createRenderer(
     canvas,
-    now => playMode === 'online'
-      ? prediction.sample(now, { angle: input.getAngle(), boost: input.isBoosting() })
-      : undefined,
-    {
-      stepLiveItems: (me, now, state, callbacks) => {
-        if (playMode === 'online') prediction.stepLiveItems(me, now, state, callbacks);
-      },
-      getLocalPulls: () => playMode === 'online' ? prediction.getLocalPulls() : [],
-      isHiddenFood: (x, y, now) => playMode === 'online' && prediction.isHiddenFood(x, y, now),
-      isHiddenDrop: (id, now) => playMode === 'online' && prediction.isHiddenDrop(id, now),
-      isHiddenPickup: (x, y, kind, now) => playMode === 'online' && prediction.isHiddenPickup(x, y, kind, now),
-      onEat: () => {
-        const hud = prediction.liveHud();
-        if (playMode !== 'online' || !alive || !hud) return;
-        audio.eat();
-        prevScore = Math.max(prevScore, hud.score);
-        stats.textContent = `Score ${hud.score} · Rank ${runRank}/${runTotal}\nLength ${hud.length}`;
-      },
-      onPowerup: kind => {
-        const hud = prediction.liveHud();
-        if (playMode !== 'online' || !alive || !hud) return;
-        audio.powerup();
-        prevPowers = { ...hud.powers };
-        const entry = badges.find(b => b.kind === kind);
-        const remaining = hud.powers[kind];
-        if (entry && remaining > 0) {
-          const label = `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s`;
-          if (entry.badge.textContent !== label) entry.badge.textContent = label;
-        }
-      },
-    },
+    () => playMode === 'online' && alive ? input.getAngle() : undefined,
   );
   render.setBackground(selectedBg);
   const game = output.querySelector<HTMLDialogElement>('#snake-game')!;
@@ -506,7 +474,6 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
 
   const sender = createIntentSender(
     () => playMode === 'online' && alive && socket?.readyState === WebSocket.OPEN ? socket : null,
-    (angle, boost, at) => prediction.sentTurn(angle, boost, at),
   );
   const input = createSnakeInput({
     game,
@@ -672,14 +639,11 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         canvas.focus();
       }
     }
-    // Keep saved runs, offline handoff and rankings on confirmed snapshots.
-    const projected = playMode === 'online' ? prediction.observe(me, performance.now(), state) : undefined;
-    const visible = projected?.players.find(p => p.id === playerId) ?? me;
     if (me.alive && wasAlive) {
-      if (visible.score > prevScore) audio.eat();
-      if (POWERS.some(kind => (visible.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
-      prevScore = visible.score;
-      prevPowers = { ...(visible.powers ?? emptyTimers()) };
+      if (me.score > prevScore) audio.eat();
+      if (POWERS.some(kind => (me.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
+      prevScore = me.score;
+      prevPowers = { ...(me.powers ?? emptyTimers()) };
     }
     if (me.alive) {
       runRank = ranked.indexOf(me) + 1;
@@ -702,17 +666,17 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (input.hasOrigin()) stick.classList.toggle('boosting', Boolean(me.boosting || input.isBoosting()));
     const humans = state.players.filter(p => !p.bot).length;
     const bots = state.players.length - humans;
-    stats.textContent = alive ? `Score ${visible.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${visible.length ?? visible.body.length}` : `Score ${me.score}`;
+    stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
     for (const { badge, kind } of badges) {
-      const remaining = alive && visible.powers?.[kind];
+      const remaining = alive && me.powers?.[kind];
       const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
       if (badge.textContent !== label) badge.textContent = label;
     }
-    const spawnRemaining = alive ? (visible.spawning ?? 0) : 0;
+    const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
     const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
     if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
-    render.update(projected ?? state, playerId, !!projected);
+    render.update(state, playerId, playMode === 'online');
     const boardPlayers = state.players
       .filter(p => p.alive || p.id === playerId)
       .sort((a, b) => b.score - a.score || Number(b.alive) - Number(a.alive));
@@ -859,7 +823,6 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     bestRankInRun = Infinity;
     celebratedDeath = false;
     input.reset();
-    prediction.reset(0);
     render.stop();
     observer?.disconnect();
     serverPicker.close();
@@ -908,14 +871,12 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     socket = current;
     let previous: GameState | undefined;
     let joinedThisSocket = false;
-    let joinSentAt = 0;
     connectTimeout = window.setTimeout(() => {
       if (socket === current && !previous) current.close();
     }, CONNECT_TIMEOUT_MS);
 
     current.onopen = () => {
       if (socket !== current) return;
-      joinSentAt = performance.now();
       current.send(JSON.stringify({ type: 'join', compact: true, name: nickname, look: selected }));
     };
     current.onmessage = event => {
@@ -929,7 +890,6 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           return;
         }
         joinedRoom = isRoom(data.room) ? data.room : null;
-        prediction.reset(performance.now() - joinSentAt);
         joinedThisSocket = true;
         playerId = data.id;
       } else if (data.type === 'state' && joinedThisSocket) {
