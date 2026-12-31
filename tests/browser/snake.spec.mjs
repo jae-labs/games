@@ -492,3 +492,38 @@ test('keeps an explicit room through lobby navigation and reconnect', async ({ p
   await expect(page.locator('#snake-connection')).toContainText('Room 3');
   expect(await page.evaluate(() => window.snakeUrl)).toMatch(/room=3$/);
 });
+
+test('previews pickups on a delayed connection and rolls back a missed pickup', async ({ page, context, baseURL }) => {
+  await installRoutes(context, baseURL);
+  await page.addInitScript(() => {
+    window.WebSocket = class {
+      static OPEN = 1;
+      readyState = 1;
+      send(data) {
+        if (JSON.parse(data).type !== 'join') return;
+        setTimeout(() => {
+          this.onmessage({ data: JSON.stringify({ type: 'joined', id: 'me', room: 1 }) });
+          const player = {
+            id: 'me', name: 'Alice', look: 0, powers: {}, colour: '#ff9952', angle: 0,
+            body: [[0, 0], [2872, 0]], alive: true, score: 0, length: 18, inputAck: 0,
+          };
+          const frame = {
+            type: 'state', players: [player], drops: [], movingFood: [],
+            food: [[80, 0]], pickups: [{ x: 96, y: 0, kind: 'turbo' }],
+          };
+          this.onmessage({ data: JSON.stringify(frame) });
+          window.dispute = () => this.onmessage({ data: JSON.stringify({ ...frame, food: [], pickups: [] }) });
+        }, 500);
+      }
+      constructor() { queueMicrotask(() => this.onopen()); }
+      close() { this.readyState = 3; }
+    };
+  });
+  await page.goto('/#snakey');
+  await page.locator('.snake-play').click();
+  await expect(page.locator('#snake-stats')).toContainText('Score 1');
+  await expect(page.locator('#snake-effects')).toContainText('Turbo');
+  await page.evaluate(() => window.dispute());
+  await expect(page.locator('#snake-stats')).toContainText('Score 0');
+  await expect(page.locator('#snake-effects')).not.toContainText('Turbo');
+});

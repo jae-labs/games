@@ -1,9 +1,9 @@
+import { collectItems } from './snake-collection.ts';
 import { advanceMotion, type Motion } from './snake-motion.ts';
 import { styleId, suits } from './snake-styles.ts';
 import {
-  POWERS, POWER_SECONDS, emptyTimers, STEP,
+  POWERS, emptyTimers, STEP,
   radius,
-  orbColour,
   type Pickup,
   DROP_VALUE,
   TICK_MS,
@@ -27,7 +27,6 @@ export const BOT_LEVELS = {
 };
 export type BotLevel = keyof typeof BOT_LEVELS;
 const FOOD_COUNT = 460;
-const MAGNET_RADIUS = 88;
 const MAX_DROPS = 460;
 const DROP_TICKS = 30_000 / TICK_MS;
 const SPATIAL_CELL = 96; // > max combined giant+giant collision diameter (38 + 38 = 76)
@@ -279,78 +278,19 @@ export class SnakeGame {
     return true;
   }
 
-  private feed(player: Player, points: number) {
-    player.score += points;
-    player.length = Math.min(MAX_BODY_LENGTH, player.length + 2 * points);
-  }
-
-  private nearest(point: Point, players: Player[], range: number) {
-    let target: Player | undefined;
-    let closest = Infinity;
-    for (const p of players) {
-      const head = p.body[0];
-      const distance = delta(head.x - point.x) ** 2 + delta(head.y - point.y) ** 2;
-      if (distance < closest && distance <= (p.powers.magnet ? 205 : range) ** 2) {
-        target = p;
-        closest = distance;
-      }
-    }
-    return target;
-  }
-
-  private pull(orb: Point, target: Player, points: number) {
-    const head = target.body[0];
-    const x = delta(head.x - orb.x), y = delta(head.y - orb.y);
-    const distance = Math.hypot(x, y);
-    if (distance <= radius(target) + 8) {
-      this.feed(target, points);
-      return false;
-    }
-    const fraction = Math.min(1, (target.powers.magnet ? 30 : 20) / distance);
-    orb.x = wrap(orb.x + x * fraction);
-    orb.y = wrap(orb.y + y * fraction);
-    return true;
-  }
-
   private collect(survivors: Player[]) {
-    this.pickups = this.pickups.filter(item => {
-      const player = survivors.find(p => near(item, p.body[0], radius(p) + 22));
-      if (!player) return true;
-      const { powers } = player;
-      if (item.kind === 'mini') powers.giant = 0;
-      if (item.kind === 'giant') powers.mini = 0;
-      if (item.kind === 'turbo' || item.kind === 'slow') {
-        powers[item.kind === 'slow' ? 'turbo' : 'slow'] = 0;
-        player.boosting = false;
-      }
-      powers[item.kind] = POWER_SECONDS[item.kind] * 1000 / TICK_MS;
-      return false;
-    });
+    const items = { pickups: this.pickups, drops: this.drops, movingFood: this.movingFood, food: this.food };
+    collectItems(items, survivors, () => ++this.nextDrop);
+    this.pickups = items.pickups;
+    this.drops = items.drops;
+    this.movingFood = items.movingFood;
+    this.food = items.food;
     // Let collected sectors stay empty between waves.
     if (++this.pickupClock >= 2000 / TICK_MS) {
       this.pickupClock = 0;
       this.pickupTarget = 18 + Math.floor(this.random() * 19);
       this.replenishPowers();
     }
-    this.drops = this.drops.filter(drop => {
-      if (--drop.remaining <= 0) return false;
-      const target = this.nearest(drop, survivors, MAGNET_RADIUS);
-      return !target || this.pull(drop, target, DROP_VALUE);
-    });
-    this.movingFood = this.movingFood.filter(orb => {
-      const target = this.nearest(orb, survivors, 80);
-      orb.from = pack(orb);
-      if (target) return this.pull(orb, target, 1);
-      this.food.push({ x: orb.x, y: orb.y });
-      return false;
-    });
-    this.food = this.food.filter(f => {
-      const target = this.nearest(f, survivors, 60);
-      if (!target) return true;
-      const orb = { ...f, from: pack(f), colour: orbColour(f.x, f.y), id: ++this.nextDrop };
-      if (this.pull(orb, target, 1)) this.movingFood.push(orb);
-      return false;
-    });
   }
 
   tick() {

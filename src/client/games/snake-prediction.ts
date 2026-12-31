@@ -1,5 +1,6 @@
-import { advanceMotion, type Motion } from '../../shared/snake-motion.ts';
-import { delta, emptyTimers, TICK_MS, type Position, type Snake } from '../../shared/snake.ts';
+import { ArenaReplay, copyMotion } from './snake-interactions.ts';
+import { advanceMotion } from '../../shared/snake-motion.ts';
+import { delta, type GameState, TICK_MS, type Position, type Snake } from '../../shared/snake.ts';
 
 type Intent = { angle: number; boost: boolean };
 type Sent = Intent & { number: number; at: number };
@@ -12,6 +13,7 @@ const arc = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
 // Replay only our own controls from a copy of the latest confirmed state.
 // The snapshot returned to the game, HUD and offline handoff is never modified.
 export class LocalPrediction {
+  private effects: Pick<Snake, 'powers' | 'score' | 'length' | 'boosting'>[] = [];
   private confirmed?: Snake;
   private received = 0;
   private lead = 0;
@@ -21,6 +23,7 @@ export class LocalPrediction {
   private correction?: { angle: number; body: Position[] };
 
   reset(roundTripMs = this.lead) {
+    this.effects = [];
     this.confirmed = undefined;
     this.correction = undefined;
     this.pending = [];
@@ -33,7 +36,7 @@ export class LocalPrediction {
     if (this.pending.length > 32) this.pending.shift();
   }
 
-  observe(me: Snake, now: number) {
+  observe(me: Snake, now: number, state?: GameState) {
     if (!me.alive) {
       this.reset();
       return;
@@ -61,27 +64,29 @@ export class LocalPrediction {
     this.received = now;
     this.confirmed = me;
     this.correction = undefined;
-    if (!previous) return;
-    const next = this.sample(now)!;
+    this.effects = [];
+    const steps = Math.floor(this.lead / TICK_MS);
+    const replay = state && me.inputAck !== undefined && steps ? new ArenaReplay(state, me, steps) : undefined;
+    const next = this.sample(now, undefined, replay)!;
+    const view = replay?.view(next);
+    if (!previous) return view;
     const body = next.body.map(([x, y], i): Position => {
       const point = previous.body[i];
       return point ? [delta(point[0] - x), delta(point[1] - y)] : [0, 0];
     });
     // Never glide across the map after a discontinuity.
     if (Math.hypot(...body[0]) < 200) this.correction = { body, angle: arc(previous.angle - next.angle) };
+    return view;
   }
 
-  sample(now: number, live?: Intent): Snake | undefined {
+  sample(now: number, live?: Intent, replay?: ArenaReplay): Snake | undefined {
     const me = this.confirmed;
     if (!me) return;
     const age = Math.max(0, now - this.received);
     const ticks = (this.lead + Math.min(age, MAX_GAP_MS, 2 * TICK_MS + this.lead)) / TICK_MS;
-    const motion: Motion = {
-      angle: me.angle, target: this.held.angle, boostHeld: this.held.boost,
-      boosting: me.boosting, boostTicks: me.boostTicks ?? 0, steps: 0,
-      length: me.length ?? me.body.length, powers: { ...emptyTimers(), ...me.powers },
-      body: me.body.map(([x, y]) => ({ x, y })),
-    };
+    const motion = copyMotion(me);
+    motion.target = this.held.angle;
+    motion.boostHeld = this.held.boost;
     let cursor = 0;
     for (let step = 1; step <= ticks; step++) {
       const end = this.received - this.lead + step * TICK_MS;
@@ -91,8 +96,19 @@ export class LocalPrediction {
         motion.boostHeld = input.boost;
       }
       advanceMotion(motion);
+      // Run collection once per broadcast, then reuse its effects at paint time.
+      if (replay) {
+        replay.step(motion);
+        const { powers, score, length, boosting } = motion;
+        this.effects.push({ powers: { ...powers }, score, length, boosting });
+      } else {
+        const effect = this.effects[step - 1];
+        if (effect) Object.assign(motion, effect, { powers: { ...effect.powers } });
+      }
     }
-    const angle = motion.angle;
+    const { angle, score, length } = motion;
+    const powers = { ...motion.powers };
+    const spawning = Math.max(0, (me.spawning ?? 0) - Math.floor(ticks));
     const before = motion.body.slice();
     const fraction = ticks - Math.floor(ticks);
     // Include gestures waiting for the outbound coalescer in the current frame.
@@ -110,7 +126,7 @@ export class LocalPrediction {
       ];
     });
     return {
-      ...me, body, boosting: motion.boosting,
+      ...me, body, score, length, powers, spawning, boosting: motion.boosting,
       angle: angle + arc(motion.angle - angle) * fraction + (this.correction?.angle ?? 0) * weight,
     };
   }
