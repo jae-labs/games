@@ -4,11 +4,15 @@ type Channel = Pick<WebSocket, 'bufferedAmount' | 'send'>;
 
 // Keep just the newest pending turn while the network drains. WebSockets
 // deliver in order. Repeating unchanged input only creates a longer queue.
-export function createIntentSender(channel: () => Channel | null) {
+export function createIntentSender(
+  channel: () => Channel | null,
+  onSent?: (angle: number, boost: boolean, at: number) => void,
+) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let lastSent = -Infinity;
   let sent = '';
   let pending = '';
+  let heading = 0, boosting = false;
 
   function flush() {
     timer = undefined;
@@ -22,10 +26,13 @@ export function createIntentSender(channel: () => Channel | null) {
     socket.send(pending);
     sent = pending;
     lastSent = performance.now();
+    onSent?.(heading, boosting, lastSent);
   }
 
   return {
     turn(angle: number, boost: boolean) {
+      heading = angle;
+      boosting = boost;
       pending = JSON.stringify({ type: 'turn', angle, boost });
       if (timer === undefined) flush();
     },

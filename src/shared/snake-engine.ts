@@ -1,16 +1,15 @@
+import { advanceMotion, type Motion } from './snake-motion.ts';
 import { styleId, suits } from './snake-styles.ts';
 import {
-  POWERS, POWER_SECONDS, emptyTimers, STEP, movement, turnTowards,
+  POWERS, POWER_SECONDS, emptyTimers, STEP,
   radius,
   orbColour,
   type Pickup,
-  type Timers,
   DROP_VALUE,
   TICK_MS,
   SIZE,
   RADIUS,
   START_LENGTH,
-  MIN_LENGTH,
   MAX_BODY_LENGTH,
   delta,
   wrap,
@@ -38,9 +37,9 @@ export const SAFE_HEAD_RADIUS = 520;
 export const SPAWN_GRACE_TICKS = 60; // 3 seconds at 50ms/tick
 type Drop = Point & { id: number; colour: string; remaining: number };
 
-type Player = {
-  powers: Timers; look: number; steps: number; bot: boolean; cooldown: number; id: string; name: string; colour: string; body: Point[]; score: number; alive: boolean;
-  angle: number; target: number; boostHeld: boolean; boosting: boolean; boostTicks: number; length: number; spawning: number;
+type Player = Motion & {
+  look: number; bot: boolean; cooldown: number; id: string; name: string; colour: string;
+  score: number; alive: boolean; spawning: number; inputAck: number;
 };
 const near = (a: Point, b: Point, radius: number) =>
   delta(a.x - b.x) ** 2 + delta(a.y - b.y) ** 2 <= radius ** 2;
@@ -144,7 +143,7 @@ export class SnakeGame {
     const { x, y } = spot;
     const body = Array.from({ length: START_LENGTH }, (_, j) => ({ x: wrap(x - STEP * j), y }));
     this.food = this.food.filter(f => !body.some(part => near(part, f, RADIUS + 5)));
-    return { body, steps: 0, powers: emptyTimers(), angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boostHeld: false, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
+    return { body, inputAck: 0, steps: 0, powers: emptyTimers(), angle: 0, target: 0, length: START_LENGTH, alive: true, score: 0, boostHeld: false, boosting: false, boostTicks: 0, spawning: this.spawnGraceTicks };
   }
 
   join(id: string, name: string, bot = false, appearance?: unknown): boolean {
@@ -189,6 +188,7 @@ export class SnakeGame {
       bot: false,
       cooldown: 0,
       body,
+      inputAck: 0,
       steps: 0,
       powers,
       angle,
@@ -264,6 +264,8 @@ export class SnakeGame {
   turn(id: string, angle: unknown, boost: unknown) {
     const p = this.players.get(id);
     if (!p?.alive || typeof angle !== 'number' || !Number.isFinite(angle) || typeof boost !== 'boolean') return;
+    // WebSocket ordering lets us acknowledge turns without trusting client clocks.
+    if (!p.bot) p.inputAck++;
     p.target = angle;
     p.boostHeld = boost;
   }
@@ -359,26 +361,7 @@ export class SnakeGame {
     for (const p of live) if (p.bot) this.steerBot(p, live);
     for (const p of live) {
       if (p.spawning > 0) p.spawning--;
-      p.angle = turnTowards(p.angle, p.target);
-      const visibleLength = p.body.length;
-      p.boosting = p.boostHeld && !p.powers.turbo && !p.powers.slow && p.length > MIN_LENGTH;
-      const speed = movement(p);
-      p.steps = Math.ceil(speed);
-      const stride = STEP * speed / p.steps;
-      for (let i = 0; i < p.steps; i++) {
-        const head = p.body[0];
-        p.body.unshift({ x: wrap(head.x + stride * Math.cos(p.angle)), y: wrap(head.y + stride * Math.sin(p.angle)) });
-      }
-      for (const kind of POWERS) if (p.powers[kind]) p.powers[kind]--;
-      if (p.boosting && ++p.boostTicks >= 3) {
-        p.boostTicks = 0;
-        const cost = Math.ceil(p.length / 120);
-        p.length = Math.max(MIN_LENGTH, p.length - cost);
-        // Spend visible segments even when a large pickup has queued more growth.
-        p.body.length = Math.min(p.body.length, Math.max(MIN_LENGTH, visibleLength - cost));
-        if (p.length === MIN_LENGTH) p.boosting = false;
-      }
-      p.body.length = Math.min(p.body.length, p.length, MAX_BODY_LENGTH, p.boosting ? visibleLength : Infinity);
+      advanceMotion(p);
     }
 
     // Build toroidal spatial hash grid for fast collision checks across wrap seams.
@@ -463,11 +446,13 @@ export class SnakeGame {
       pickups: this.pickups,
       movingFood: this.movingFood.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour, ...d.from]),
       drops: this.drops.map(d => [d.id, Math.round(d.x), Math.round(d.y), d.colour]),
-      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length, spawning }) => {
+      players: [...this.players.values()].map(({ id, bot, name, colour, powers, alive, score, angle, boosting, body, steps, look, length, spawning, inputAck, boostTicks }) => {
         // A respawn has no prior trail that observers can extend.
         const firstStep = spawning > 0 && spawning === this.spawnGraceTicks - 1;
         const partial = incremental && !firstStep && alive && steps > 0 && body.length > trailThreshold;
         return { id, bot, name, colour, powers, alive, score, angle, boosting, look, length,
+          inputAck: bot ? undefined : inputAck,
+          boostTicks: bot ? undefined : boostTicks,
           spawning: spawning > 0 ? spawning : undefined,
           trailLength: partial ? body.length : undefined,
           body: (alive ? partial ? body.slice(0, steps) : body : [body[0]]).map(pack) };

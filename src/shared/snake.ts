@@ -44,6 +44,7 @@ export const orbColours = ['#ffed37', '#00f6ff', '#ff249c', '#47ffbc', '#b469ff'
 export const orbColour = (x: number, y: number) => orbColours[(Math.round(x) + Math.round(y)) % orbColours.length];
 export type Snake = {
   id: string; bot: boolean; name: string; colour: string; score: number; alive: boolean;
+  inputAck?: number; boostTicks?: number;
   look: number; length: number; trailLength?: number; spawning?: number; powers: Timers; angle: number; boosting: boolean; body: Position[];
 };
 export type GameState = { type: 'state'; obstacles: []; players: Snake[]; food: Position[]; drops: Drop[]; movingFood: [...Drop, fromX: number, fromY: number][]; pickups: Pickup[] };
