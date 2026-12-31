@@ -94,7 +94,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           <button type="button" id="snake-offline-mode" aria-pressed="false">Offline</button>
         </div>
         <label for="snake-name">Player name</label>
-        <input id="snake-name" maxlength="20" pattern="[A-Za-z0-9]{1,20}" autocomplete="nickname" placeholder="Single word, letters &amp; numbers">
+        <input id="snake-name" maxlength="20" pattern="[A-Za-z0-9]{1,20}" autocomplete="nickname" placeholder="Pick a name (no spaces)">
         <div id="snake-online-settings">
           <span id="snake-server-label" class="snake-field-label">Arena server</span>
           <button type="button" id="snake-server-btn" aria-labelledby="snake-server-label snake-server-btn" aria-haspopup="dialog">
@@ -151,19 +151,31 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
           </div>
         </section>
         <section id="snake-instructions" class="snake-guide" hidden>
-          <strong>Eat dots to grow. Avoid other snakes, even their tails.</strong>
+          <div class="snake-quick-rules">
+            <div class="snake-quick-rule">
+              <span class="snake-rule-icon is-eat" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="currentColor"/></svg></span>
+              <span><b>Eat dots</b> to grow big!</span>
+            </div>
+            <div class="snake-quick-rule">
+              <span class="snake-rule-icon is-dodge" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3 21 19H3Z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><path d="M12 10v4m0 3h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg></span>
+              <span><b>Don't bump</b> other snakes!</span>
+            </div>
+            <div class="snake-quick-rule">
+              <span class="snake-rule-icon is-bonus" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 2.5 14.9 8.5l6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9Z" fill="currentColor"/></svg></span>
+              <span><b>Glowing drops</b> give 5x points!</span>
+            </div>
+          </div>
           <div>
             <div class="snake-power-grid">
               ${POWERS.map(kind => {
-                const { name, colour } = effects[kind];
-                const hint = { vision: 'See farther', shield: 'Stay safe', giant: 'Grow huge', magnet: 'Pull dots closer', turbo: 'Outrun boost', mini: 'Slip through gaps', slow: 'Move at a crawl' }[kind];
-                return `<div class="snake-power-item"><i class="snake-orb-dot" style="--orb:${colour}" aria-hidden="true"></i><div><strong style="color:${colour}">${name}</strong><span>${hint} · ${POWER_SECONDS[kind]}s</span></div></div>`;
+                const { name, colour, ink, icon } = effects[kind];
+                const hint = { vision: 'See far', shield: 'No crashes', giant: 'Grow huge', magnet: 'Pull dots', turbo: 'Super fast', mini: 'Get tiny', slow: 'Turtle speed' }[kind];
+                return `<div class="snake-power-item"><span class="snake-power-badge" style="--orb:${colour}" aria-hidden="true"><svg viewBox="-18 -18 36 36"><path d="${icon}" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><strong style="color:${ink}">${name}</strong><span>${hint} · ${POWER_SECONDS[kind]}s</span></div></div>`;
               }).join('')}
             </div>
             <div class="snake-rules">
-              <p>Boost spends length. Turbo and Slow override boost. Glowing trails give 5× points.</p>
-              <p>Go off one edge and pop out the other side.</p>
-              <p>Offline runs stay on this device. Playing with friends? Pick the same server and room.</p>
+              <p>Boost makes you fast, using a little tail.</p>
+              <p>Walls wrap around! Pick the same server &amp; room to play with friends.</p>
             </div>
           </div>
         </section>
@@ -184,7 +196,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
             <button type="button" data-room="0" aria-pressed="true">Auto</button>
             ${ROOMS.map(id => `<button type="button" data-room="${id}" aria-label="Room ${id}" aria-pressed="false">${id}</button>`).join('')}
           </div>
-          <small>Pick the same room and server as your friends.</small>
+          <small>Play with friends? Pick the same server &amp; room!</small>
         </div>
         <div class="snake-server-grid" role="group" aria-label="Available servers"></div>
       </div>
@@ -193,7 +205,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     <dialog id="snake-game" aria-label="Snakey">
       <div class="snake-viewport">
       <canvas id="snake-canvas" tabindex="0" aria-label="Snakey arena"></canvas>
-      <div id="snake-loading" hidden>Joining arena…</div>
+      <div id="snake-loading" hidden>Getting ready…</div>
       <div class="snake-hud">
         <div class="snake-hud-actions">
           <button type="button" id="snake-leave" class="snake-btn snake-btn-berry snake-btn-sm">LEAVE ARENA</button>
@@ -313,11 +325,26 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const badges = POWERS.map(kind => {
     const badge = document.createElement('div');
     badge.style.color = effects[kind].colour;
+    badge.hidden = true;
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '-17 -17 34 34');
+    svg.setAttribute('aria-hidden', 'true');
+    const pathEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    pathEl.setAttribute('d', effects[kind].icon);
+    pathEl.setAttribute('fill', 'none');
+    pathEl.setAttribute('stroke', 'currentColor');
+    pathEl.setAttribute('stroke-width', '2.8');
+    pathEl.setAttribute('stroke-linecap', 'round');
+    pathEl.setAttribute('stroke-linejoin', 'round');
+    svg.append(pathEl);
+    const labelSpan = document.createElement('span');
+    badge.append(svg, labelSpan);
     timers.append(badge);
-    return { badge, kind };
+    return { badge, labelSpan, kind };
   });
   const spawnBadge = document.createElement('div');
   spawnBadge.style.color = '#79f8ff';
+  spawnBadge.hidden = true;
   timers.append(spawnBadge);
   const stats = output.querySelector<HTMLElement>('#snake-stats')!;
   const loading = output.querySelector<HTMLElement>('#snake-loading')!;
@@ -417,12 +444,12 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const level = classifyLatency(server.latency);
     if (level === 'block') {
       latencyBanner.classList.add('is-blocked');
-      latencyText.textContent = `Slow connection (~${Math.round(server.latency!)} ms) — Online play is paused to keep controls smooth. Pick a closer server or play Offline!`;
+      latencyText.textContent = 'Wi-Fi is too slow for Online! Pick a closer server or play Offline.';
       switchOfflineBtn.hidden = false;
       latencyBanner.hidden = false;
     } else if (level === 'warn') {
       latencyBanner.classList.add('is-warn');
-      latencyText.textContent = `High ping (~${Math.round(server.latency!)} ms) — steering may feel delayed. Try a closer server or Offline mode.`;
+      latencyText.textContent = 'Slow Wi-Fi! Online may feel bumpy. Offline is super smooth!';
       switchOfflineBtn.hidden = false;
       latencyBanner.hidden = false;
     } else {
@@ -713,14 +740,16 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     const bots = state.players.length - humans;
     stats.textContent = alive ? `Score ${me.score} · Rank ${ranked.indexOf(me) + 1}/${ranked.length}\nLength ${me.length ?? me.body.length}` : `Score ${me.score}`;
     stats.style.color = me.colour;
-    for (const { badge, kind } of badges) {
+    for (const { badge, labelSpan, kind } of badges) {
       const remaining = alive && me.powers?.[kind];
       const label = remaining ? `${effects[kind].name} ${Math.ceil(remaining * TICK_MS / 1000)}s` : '';
-      if (badge.textContent !== label) badge.textContent = label;
+      if (labelSpan.textContent !== label) labelSpan.textContent = label;
+      badge.hidden = !label;
     }
     const spawnRemaining = alive ? (me.spawning ?? 0) : 0;
-    const spawnLabel = spawnRemaining > 0 ? `Spawn Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
+    const spawnLabel = spawnRemaining > 0 ? `Safe ${Math.ceil(spawnRemaining * TICK_MS / 1000)}s` : '';
     if (spawnBadge.textContent !== spawnLabel) spawnBadge.textContent = spawnLabel;
+    spawnBadge.hidden = !spawnLabel;
     render.update(state, playerId, playMode === 'online');
     const boardPlayers = state.players
       .filter(p => p.alive || p.id === playerId)
@@ -761,26 +790,26 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     retryBtn.textContent = 'RETRY';
     const lowerReason = closeReason.toLowerCase();
     if (lowerReason.includes('high latency')) {
-      disconnectTitle.textContent = 'Connection Too Slow';
-      disconnectMsg.textContent = 'Your ping stayed too high for smooth online play. Switch to Offline mode for instant, smooth controls!';
+      disconnectTitle.textContent = 'Wi-Fi Too Slow!';
+      disconnectMsg.textContent = 'Online got too bumpy. Tap Offline to keep playing smoothly!';
       offlineBtn.textContent = hasJoinedOnline ? 'CONTINUE OFFLINE' : 'PLAY OFFLINE';
     } else if (lowerReason.includes('inactivity') || lowerReason.includes('game over') || lowerReason.includes('timed out')) {
       disconnectTitle.textContent = 'Session Timed Out';
       disconnectMsg.textContent = lowerReason.includes('inactivity')
-        ? 'Your session ended due to inactivity. Reconnect to jump back in, or play offline.'
-        : 'Your session timed out on the game over screen. Reconnect to jump back in, or play offline.';
+        ? 'Paused for inactivity. Tap Retry to jump back in, or play offline!'
+        : 'Time ran out on the score screen. Tap Retry or play offline!';
       offlineBtn.textContent = 'PLAY OFFLINE';
     } else if (isRetry) {
       disconnectTitle.textContent = 'Still Disconnected';
-      disconnectMsg.textContent = 'The server is still unreachable. Check your signal and try again, or play offline.';
+      disconnectMsg.textContent = 'The server is still unreachable. Play offline for instant fun!';
       offlineBtn.textContent = 'PLAY OFFLINE';
     } else if (hasJoinedOnline) {
       disconnectTitle.textContent = 'Disconnected';
-      disconnectMsg.textContent = 'Check your signal, then try reconnecting or continue offline.';
+      disconnectMsg.textContent = 'Oops! Lost Wi-Fi. Check your signal, or keep playing offline!';
       offlineBtn.textContent = 'CONTINUE OFFLINE';
     } else {
       disconnectTitle.textContent = 'Disconnected';
-      disconnectMsg.textContent = 'Could not reach the server. Check your signal and try again, or play offline.';
+      disconnectMsg.textContent = 'Oops! Could not connect. Check your signal, or play offline!';
       offlineBtn.textContent = 'PLAY OFFLINE';
     }
     disconnectEl.hidden = false;
@@ -890,8 +919,12 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     name.disabled = form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = false;
     serverPicker.setDisabled(false);
     board.replaceChildren();
-    for (const { badge } of badges) badge.textContent = '';
+    for (const { badge, labelSpan } of badges) {
+      labelSpan.textContent = '';
+      badge.hidden = true;
+    }
     spawnBadge.textContent = '';
+    spawnBadge.hidden = true;
     setConnectionBadge('idle');
     renderLobbyBest();
     leaderboard.clearPendingRefresh();
@@ -944,7 +977,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
         latencyHud.hidden = true;
         current.close(1000, 'High latency');
       } else if (level === 'warn') {
-        latencyHud.textContent = 'Slow connection · Offline recommended';
+        latencyHud.textContent = 'Slow Wi-Fi!';
         latencyHud.hidden = false;
       } else {
         latencyHud.hidden = true;
@@ -970,7 +1003,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       if (data.type === 'joined') {
         if (room !== null && data.room !== room) {
           exit(false);
-          status.textContent = 'This server cannot join that room. Try Auto or another server.';
+          status.textContent = 'That room is busy! Try Auto or another server.';
           return;
         }
         joinedRoom = isRoom(data.room) ? data.room : null;
@@ -1040,7 +1073,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     if (botSettings.hidden) {
       const active = serverPicker.activeServer();
       if (classifyLatency(active.latency) === 'block') {
-        status.textContent = `Connection too slow (~${Math.round(active.latency!)} ms) for online play. Pick a closer server or switch to Offline.`;
+        status.textContent = 'Too slow for Online right now! Pick a closer server or tap Offline.';
         return;
       }
     }

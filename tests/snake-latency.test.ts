@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { POWERS } from '../src/shared/snake.ts';
+import { effects } from '../src/client/games/snake-render.ts';
 import {
   classifyLatency,
   HIGH_LATENCY_BLOCK_MS,
@@ -81,5 +83,17 @@ describe('SessionLatencyGuard', () => {
     guard.reset();
     expect(guard.recordJoin(40, 5000)).toBe('ok');
     expect(guard.recordPacket(5050)).toBe('ok');
+  });
+});
+
+describe('power-up effect metadata', () => {
+  it('defines name, colour, high-contrast ink, and SVG icon path for every power-up', () => {
+    for (const kind of POWERS) {
+      const entry = effects[kind];
+      expect(entry.name.trim().length).toBeGreaterThan(0);
+      expect(entry.colour).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(entry.ink).toMatch(/^#[0-9a-f]{6}$/i);
+      expect(entry.icon.trim().length).toBeGreaterThan(0);
+    }
   });
 });
