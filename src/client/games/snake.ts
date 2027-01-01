@@ -2,7 +2,7 @@ import { arenaUrl, isRoom, ROOMS, type RoomId } from '../../shared/snake-rooms.t
 import { createIntentSender } from './snake-intent.ts';
 import { restoreFrame } from '../../shared/snake-frames.ts';
 import { suits } from '../../shared/snake-styles.ts';
-import { emptyTimers, POWER_SECONDS, type Snake, POWERS, TICK_MS, type GameState, type Timers } from '../../shared/snake.ts';
+import { delta, emptyTimers, POWER_SECONDS, type Snake, POWERS, TICK_MS, type GameState, type Timers } from '../../shared/snake.ts';
 import { BOT_LEVELS, type BotLevel, SnakeGame } from '../../shared/snake-engine.ts';
 import { validateSnakeName } from '../../shared/snake-name.ts';
 import { BACKGROUNDS, DEFAULT_BACKGROUND_ID, getBackground, type BackgroundId } from './snake-backgrounds.ts';
@@ -213,6 +213,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
             <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm11.5 3a3.5 3.5 0 0 0-2-3.16v6.32a3.5 3.5 0 0 0 2-3.16zm-2-7.5v2.06a6 6 0 0 1 0 10.88v2.06a8 8 0 0 0 0-15z" fill="currentColor"/></svg>
             <svg class="icon-sound-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.6 3 2.7 2.7-1.4 1.4-2.7-2.7-2.7 2.7-1.4-1.4 2.7-2.7-2.7-2.7 1.4-1.4 2.7 2.7 2.7-2.7 1.4 1.4-2.7 2.7z" fill="currentColor"/></svg>
           </button>
+          <button type="button" id="snake-music" class="snake-btn snake-btn-gold snake-btn-sm snake-mute-btn" aria-label="Mute music" aria-pressed="false" title="Toggle music">
+            <svg class="icon-music-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" fill="currentColor"/></svg>
+            <svg class="icon-music-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10.55A4 4 0 1 0 14 17V7h4V3h-6z" fill="currentColor" opacity="0.45"/><path d="M4 4l16 16" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
+          </button>
         </div>
         <div id="snake-stats"></div>
         <div id="snake-effects"></div>
@@ -311,6 +315,7 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   const bgButtons = [...controls.querySelectorAll<HTMLButtonElement>('.snake-bg-swatch')];
   const leave = output.querySelector<HTMLButtonElement>('#snake-leave')!;
   const muteBtn = output.querySelector<HTMLButtonElement>('#snake-mute')!;
+  const musicBtn = output.querySelector<HTMLButtonElement>('#snake-music')!;
   const canvas = output.querySelector<HTMLCanvasElement>('#snake-canvas')!;
   const render = createRenderer(
     canvas,
@@ -382,6 +387,8 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   let alive = false;
   let prevScore = 0;
   let prevPowers: Timers = emptyTimers();
+  let prevAliveIds = new Set<string>();
+  let recordFanfareTimer = 0;
   let bestScore = readBestScore();
   let runScore = 0, runRank = 0, runTotal = 0, runLength = 0, bestRankInRun = Infinity;
   let hadRun = false;
@@ -397,11 +404,22 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     muteBtn.setAttribute('aria-pressed', String(muted));
     muteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
   };
+  const syncMusicUi = () => {
+    const musicMuted = audio.isMusicMuted();
+    musicBtn.setAttribute('aria-pressed', String(musicMuted));
+    musicBtn.setAttribute('aria-label', musicMuted ? 'Unmute music' : 'Mute music');
+  };
   syncMuteUi();
+  syncMusicUi();
   muteBtn.onclick = () => {
     audio.toggleMute();
     syncMuteUi();
     if (!audio.isMuted()) audio.click();
+  };
+  musicBtn.onclick = () => {
+    audio.toggleMusicMute();
+    syncMusicUi();
+    if (!audio.isMusicMuted() && !audio.isMuted()) audio.click();
   };
 
   function applyBackground(id: BackgroundId) {
@@ -625,10 +643,15 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   function renderGameOverCelebration(me: Snake) {
     const { isNewBest, prevBest } = commitBestScore(me.score);
     lastRunWasNewBest = isNewBest;
+    audio.stopMusic();
+    audio.death();
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
     if (isNewBest) {
-      audio.record();
-    } else {
-      audio.death();
+      recordFanfareTimer = window.setTimeout(() => {
+        recordFanfareTimer = 0;
+        audio.record();
+      }, 280);
     }
     result.textContent = String(me.score);
     endBest.textContent = String(bestScore);
@@ -698,6 +721,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       input.setAngle(me.angle);
       alive = me.alive;
       if (alive) {
+        clearTimeout(recordFanfareTimer);
+        recordFanfareTimer = 0;
+        audio.startMusic();
         leaderboard.clearPendingRefresh();
         runScore = me.score;
         runRank = 0;
@@ -712,11 +738,24 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
       }
     }
     if (me.alive && wasAlive) {
-      if (me.score > prevScore) audio.eat();
-      if (POWERS.some(kind => (me.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0))) audio.powerup();
+      if (me.score > prevScore) audio.eat(me.score - prevScore);
+      const gained = POWERS.find(kind => (me.powers?.[kind] ?? 0) > (prevPowers[kind] ?? 0));
+      if (gained) audio.powerup(gained);
+      for (const other of state.players) {
+        if (other.id === playerId || other.alive || !prevAliveIds.has(other.id)) continue;
+        const oHead = other.body[0];
+        const mHead = me.body[0];
+        if (!oHead || !mHead) continue;
+        const dist = Math.hypot(delta(oHead[0] - mHead[0]), delta(oHead[1] - mHead[1]));
+        if (dist < 650) {
+          audio.blast(Math.max(0.2, 0.7 * (1 - dist / 650)));
+          break;
+        }
+      }
       prevScore = me.score;
       prevPowers = { ...(me.powers ?? emptyTimers()) };
     }
+    prevAliveIds = new Set(state.players.filter(p => p.alive).map(p => p.id));
     if (me.alive) {
       runRank = ranked.indexOf(me) + 1;
       runTotal = ranked.length;
@@ -779,6 +818,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     clearInterval(latencyTimer);
     latencyTimer = 0;
     latencyHud.hidden = true;
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
+    prevAliveIds.clear();
+    audio.stopMusic();
     sender.reset();
     leaderboard.clearPendingRefresh();
     playMode = 'disconnected';
@@ -823,6 +866,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     clearInterval(latencyTimer);
     latencyTimer = 0;
     latencyHud.hidden = true;
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
+    prevAliveIds.clear();
     latencyGuard.reset();
     sender.reset();
     clearInterval(offlineTimer);
@@ -869,6 +915,10 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     clearInterval(latencyTimer);
     latencyTimer = 0;
     latencyHud.hidden = true;
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
+    prevAliveIds.clear();
+    audio.stopMusic();
     latencyGuard.reset();
     sender.reset();
     clearInterval(offlineTimer);
@@ -943,6 +993,9 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
     clearInterval(latencyTimer);
     latencyTimer = 0;
     latencyHud.hidden = true;
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
+    prevAliveIds.clear();
     latencyGuard.reset();
     clearInterval(offlineTimer);
     offlineTimer = 0;
@@ -1103,15 +1156,20 @@ export function mountSnakeGame(controls: HTMLElement, output: HTMLElement): () =
   leave.onclick = () => { audio.click(); exit(true); };
   game.oncancel = () => exit(true);
   respawn.onclick = triggerRespawn;
+  const handleVisibilityChange = () => audio.setPageHidden(document.hidden);
   window.addEventListener('offline', handleBrowserOffline);
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 
   return () => {
     clearInterval(animation);
+    clearTimeout(recordFanfareTimer);
+    recordFanfareTimer = 0;
     serverPicker.destroy();
     leaderboard.destroy();
     input.destroy();
     audio.destroy();
     exit(false);
     window.removeEventListener('offline', handleBrowserOffline);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
 }
